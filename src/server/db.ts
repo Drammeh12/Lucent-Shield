@@ -140,6 +140,23 @@ const MIGRATIONS: string[] = [
      id INTEGER PRIMARY KEY AUTOINCREMENT, incident_id TEXT NOT NULL REFERENCES incidents(id) ON DELETE CASCADE,
      at TEXT NOT NULL, actor_email TEXT, kind TEXT NOT NULL, text TEXT NOT NULL
    );`,
+
+  // 6: Self-Healer: proposed, approved and executed repairs, each with its full record.
+  `CREATE TABLE remediations (
+     id TEXT PRIMARY KEY, org_id TEXT NOT NULL REFERENCES orgs(id) ON DELETE CASCADE,
+     asset_id TEXT REFERENCES assets(id) ON DELETE SET NULL, incident_id TEXT,
+     action TEXT NOT NULL,
+     risk TEXT NOT NULL CHECK (risk IN ('low','medium','high','critical')),
+     status TEXT NOT NULL CHECK (status IN ('proposed','approved','rejected','cancelled','executing','succeeded','failed','blocked')),
+     idempotency_key TEXT NOT NULL UNIQUE,
+     created_at TEXT NOT NULL, updated_at TEXT NOT NULL, doc TEXT NOT NULL
+   );
+   CREATE INDEX remediations_org ON remediations(org_id, status, created_at);
+   CREATE INDEX remediations_asset ON remediations(asset_id, status);
+   CREATE TABLE remediation_events (
+     id INTEGER PRIMARY KEY AUTOINCREMENT, remediation_id TEXT NOT NULL REFERENCES remediations(id) ON DELETE CASCADE,
+     at TEXT NOT NULL, actor_email TEXT, kind TEXT NOT NULL, text TEXT NOT NULL
+   );`,
 ];
 
 function migrate(): void {

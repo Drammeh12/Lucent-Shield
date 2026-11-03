@@ -650,3 +650,9 @@ tr.click { cursor: pointer; } tr.click:hover td { background: rgba(255,255,255,.
 .conf { font-size: 11.5px; font-weight: 600; padding: 2px 8px; border-radius: 999px; margin-left: 6px; border: 1px solid var(--line); color: var(--muted); }
 .conf.high { color: var(--green); border-color: rgba(47,230,166,.35); } .conf.low { color: var(--amber); border-color: rgba(245,158,11,.35); }
 .raw { max-height: 260px; overflow: auto; font-size: 11.5px; }
+/* ---------- remediation ---------- */
+.pol { display: flex; gap: 10px; align-items: flex-start; margin: 8px 0; color: var(--muted); font-size: 13.5px; line-height: 1.45; } .pol b { color: var(--text); } .pol input { margin-top: 3px; }
+.critlist { margin-top: 10px; border-top: 1px solid var(--line); padding-top: 10px; }
+.rform { display: grid; gap: 8px; } .rform select, .rform input, .rform textarea { background: var(--panel2); color: var(--text); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; font: 13px var(--font); }
+.arow2 { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-end; margin: 12px 0; } .arow2 .lf { flex-basis: 100%; }
+.repair-link { margin: 0 6px 6px 0; }

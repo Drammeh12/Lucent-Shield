@@ -76,6 +76,25 @@ Signals from Bash Cloud (`deploy.succeeded`, `deploy.failed`, `app.crashed`, `ap
 
 Classifications: `normal_load`, `application_defect`, `configuration_mistake`, `infrastructure_failure`, `suspicious_activity`, `confirmed_incident` (people only), `inconclusive`.
 
+## Remediation (Self-Healer)
+
+Repairs on apps hosted on Bash Cloud: `shield.block` and `restart` (low risk), `rollback` (`{commit}`), `start` and `shield.set` (`{mode}`) (medium), `isolate` (high). Any repair on an asset marked critical is critical risk. Low: one approval (owner, admin or security) unless the policy lets Detective's low-risk proposals run at once. Medium: one owner or admin, unless the policy allows. High: one owner or admin who is not the proposer. Critical: two different owners or admins, not the proposer, plus a recovery plan. Detective proposes repairs for incidents it can act on.
+
+| Method and path | Permission | What it does |
+|---|---|---|
+| `GET /api/v1/automation` | view | The policy (`enabled`, `autoLow`, `autoMedium`, `criticalAssets`), whether the installation-wide switch is off, and the actions |
+| `PATCH /api/v1/automation` | owner or admin | Change the policy. `{enabled: false}` is the organisation's emergency switch |
+| `GET /api/v1/remediations?status=&incident=` | view | |
+| `GET /api/v1/remediations/:id` | view | Full record: params, reason, policy decision, approvals, recovery plan, validation, execution, health before and after, undo, timeline |
+| `POST /api/v1/remediations` | assets.write | `{assetId, action, params, reason, incidentId?, recoveryPlan?}`. The same waiting proposal is never created twice |
+| `POST /api/v1/remediations/:id/approve` | per the policy | `{recoveryPlan?}`. Runs it when enough approvals are in |
+| `POST /api/v1/remediations/:id/reject`, `/cancel` | assets.write | `{reason?}` |
+| `POST /api/v1/remediations/:id/undo` | assets.write | Proposes the reverse of a finished repair, under the same policy |
+| `POST /api/admin/automation` | platform admin | `{enabled}`: the installation-wide emergency switch |
+| `GET /.well-known/lucent-signing-key` | anyone | Lucent Shield's public Ed25519 key, used by Bash Cloud to check repair requests |
+
+Repair requests to Bash Cloud (`POST <Bash Cloud>/api/lucent/actions`) are `ls1.<base64url JSON>.<signature>` with `{iss: "lucent-shield", aud: "bashcloud", typ: "action", iat, exp, jti, sub, serviceId, action, params, remediation, risk}`, valid at most 5 minutes and used once. Bash Cloud also requires that the app's owner activated Lucent Shield and turned on "Allow Lucent Shield to carry out approved repairs", and emails the owner after each repair.
+
 ## Trust Ledger
 
 | Method and path | Permission | What it does |

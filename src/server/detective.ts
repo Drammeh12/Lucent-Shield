@@ -84,8 +84,13 @@ export interface Signal { id: string; orgId: string; assetId: string | null; at:
 export function signal(input: { orgId: string; asset: Asset | null; source: Signal["source"]; type: string; data?: unknown; at?: string }): Incident | null {
   const s: Signal = { id: randomUUID(), orgId: input.orgId, assetId: input.asset?.id ?? null, at: input.at ?? new Date().toISOString(), source: input.source, type: clip(input.type, 40), data: clean(input.type, input.data), incidentId: null };
   db.prepare("INSERT INTO signals (id, org_id, asset_id, at, source, type, doc) VALUES (?, ?, ?, ?, ?, ?, ?)").run(s.id, s.orgId, s.assetId, s.at, s.source, s.type, JSON.stringify(s.data));
-  return correlate(s, input.asset);
+  const inc = correlate(s, input.asset);
+  if (inc) for (const hook of incidentHooks) { try { hook(inc); } catch (err) { console.error("incident hook:", err instanceof Error ? err.message : err); } }
+  return inc;
 }
+
+/** Called with every incident a signal opens or joins (Self-Healer listens here). */
+export const incidentHooks: ((inc: Incident) => void)[] = [];
 
 function recent(assetId: string, types: string[], sinceMs: number, before: string): Signal[] {
   const since = new Date(Date.parse(before) - sinceMs).toISOString();

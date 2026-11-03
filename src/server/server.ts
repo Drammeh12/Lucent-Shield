@@ -18,6 +18,9 @@ import { startExternalTrial } from "./plans.ts";
 import { syncScan } from "./findings.ts";
 import { findingRoutes } from "./routes/findings.ts";
 import { incidentRoutes } from "./routes/incidents.ts";
+import { healerRoutes, signingKeyBody } from "./routes/healer.ts";
+import { incidentHooks } from "./detective.ts";
+import { suggest } from "./healer.ts";
 import { json, clientIp, sameSite, HTTPS, CSP } from "./http.ts";
 import { sessionOf, activeOrg } from "./sessions.ts";
 import { VERSION } from "../engine.ts";
@@ -84,7 +87,7 @@ async function api(req: IncomingMessage, res: ServerResponse, url: URL): Promise
   // The favicon of a site, fetched server-side so the page can show it under its strict CSP.
   if (path === "/api/favicon" && method === "GET") return favicon(res, url);
 
-  for (const route of [adminRoutes, orgRoutes, ledgerRoutes, integrationRoutes, findingRoutes, incidentRoutes, assetRoutes]) if (await route(ctx)) return;
+  for (const route of [healerRoutes, adminRoutes, orgRoutes, ledgerRoutes, integrationRoutes, findingRoutes, incidentRoutes, assetRoutes]) if (await route(ctx)) return;
   json(res, 404, { error: "Unknown endpoint." });
 }
 
@@ -135,6 +138,7 @@ const server = createServer(async (req, res) => {
   try {
     const url = new URL(req.url ?? "/", "http://x");
     const path = url.pathname;
+    if (path === "/.well-known/lucent-signing-key") return json(res, 200, signingKeyBody(), { "Cache-Control": "public, max-age=3600" });
     if (path.startsWith("/api/")) return await api(req, res, url);
     if (PAGES[path]) return serveStatic(res, "/" + PAGES[path]);
     return serveStatic(res, path);
@@ -149,6 +153,8 @@ server.requestTimeout = 15 * 60_000;
 server.headersTimeout = 65_000;
 
 upgradeTasks();
+// Self-Healer proposes repairs for incidents it can act on.
+incidentHooks.push((inc) => { suggest(inc); });
 server.listen(PORT, () => {
   console.log(`Lucent Shield v${VERSION} running on http://localhost:${PORT}`);
   if (IMPORTED) console.log(`  moved the old data files into the database: ${JSON.stringify(IMPORTED)}`);

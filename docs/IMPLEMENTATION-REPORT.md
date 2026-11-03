@@ -1,6 +1,19 @@
-# Implementation report: Lucent Shield 0.22 and Bash Cloud
+# Implementation report: Lucent Shield 0.23 and Bash Cloud
 
 Stage 1 of the Master Product Architecture directive: **foundation and the Bash Cloud link**, chosen by the founder from three options. Database: SQLite now, PostgreSQL-ready. Two-step login: stays compulsory for everyone.
+
+## Stage 4 (0.23): Self-Healer
+
+- **Repairs on Bash Cloud apps**: switch the shield to block, restart, roll back to an earlier version, bring back online, change the shield mode, take offline.
+- **Policy engine**: four risk levels; who may approve each; the proposer cannot approve high or critical repairs; assets marked critical need two different approvers and a written recovery plan; low- and medium-risk repairs proposed by Detective can run at once only if the organisation turns that on.
+- **Emergency switches**: one per organisation (owners and admins) and one for the whole installation (platform admin), checked again right before anything runs.
+- **Every repair is recorded** with a unique id, what started it, the change, the risk, the policy decision and why, approvals, validation, execution (attempts, result), health before and after, and the undo. Every step goes to the Trust Ledger and the incident's timeline.
+- **Safe execution**: one repair per app at a time; at most two attempts, only when Bash Cloud could not be reached; a failure never triggers another repair.
+- **Bash Cloud's side**: repair requests must be signed with Lucent Shield's key (published at `/.well-known/lucent-signing-key`), fresh and used once; the app's owner must have activated Lucent Shield and turned on "Allow Lucent Shield to carry out approved repairs" on the Security page (off by default); only their own apps; an email after each repair.
+- **Detective's suggestions**: attacks getting through in watch mode → block; a failure soon after a deployment → roll back to the version before (with a warning when the error points at a database or another service); an app down with no recent deployment → restart.
+- **Remediation page** with the policy, proposals, and each repair's full record; repairs linked from incidents.
+- Files: `src/server/healer.ts`, `signing.ts`, `routes/healer.ts`, migration 6; Bash Cloud `src/core/lucent.ts` (`verifyAction`, permission), `/api/lucent/actions` and `/api/lucent/repairs` in `src/server.ts`.
+- Tests: Lucent Shield **88 of 88**, including an end-to-end run with the real Bash Cloud (refused without permission, a real rollback with health checks, block and undo, the emergency switch); Bash Cloud **46 of 46**, including forged, replayed, expired and not-allowed requests.
 
 ## Stage 3 (0.22): Detective
 

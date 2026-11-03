@@ -57,7 +57,7 @@ export interface Org {
   /** Scans run in the current period. */
   usage?: { period: string; scans: number };
   /** Organisation security policy. Two-step login is required everywhere already. */
-  policy?: { retentionDays?: number };
+  policy?: { retentionDays?: number; automation?: { enabled: boolean; autoLow: boolean; autoMedium: boolean; criticalAssets: string[] } };
 }
 
 export interface Asset {
@@ -93,7 +93,7 @@ export interface Asset {
   /** Where it is hosted, when known. */
   provider?: "bashcloud";
   /** For apps hosted on Bash Cloud: the latest deployment it told us about. */
-  deployment?: { serviceId: string; slug: string; url: string; domains: string[]; repo?: string; branch?: string; commit?: string; deployedAt?: string; deployments: number };
+  deployment?: { serviceId: string; slug: string; url: string; domains: string[]; repo?: string; branch?: string; commit?: string; previousCommit?: string; deployedAt?: string; deployments: number };
   /** A first scan is waiting to run in the background. */
   scanQueued?: boolean;
 }

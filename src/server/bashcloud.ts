@@ -133,7 +133,7 @@ export function registerApp(org: Org, app: PendingApp, actor: User | null, ip: s
       newDeploy = !!app.commit && app.commit !== prev?.commit;
       a.name = app.name || a.name;
       a.target = app.url;
-      a.deployment = { serviceId: app.id, slug: app.slug, url: app.url, domains: app.domains, repo: app.repo, branch: app.branch, commit: app.commit, deployedAt: app.deployedAt, deployments: (prev?.deployments ?? 1) + (newDeploy ? 1 : 0) };
+      a.deployment = { serviceId: app.id, slug: app.slug, url: app.url, domains: app.domains, repo: app.repo, branch: app.branch, commit: app.commit, previousCommit: newDeploy ? prev?.commit : prev?.previousCommit, deployedAt: app.deployedAt, deployments: (prev?.deployments ?? 1) + (newDeploy ? 1 : 0) };
     })!;
     return { asset, created: false, newDeploy };
   }

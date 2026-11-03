@@ -108,6 +108,8 @@ window.LucentWorkspace = function (h) {
     "org.created": "Organisation created", "org.renamed": "Organisation renamed", "org.deleted": "Organisation deleted",
     "member.invited": "Member invited", "member.joined": "Member joined", "member.removed": "Member removed", "member.left": "Member left", "member.role-changed": "Role changed", "member.invite-cancelled": "Invitation cancelled", "member.invite-declined": "Invitation declined",
     "plan.changed": "Plan changed", "ledger.verified": "Ledger checked", "ledger.exported": "Ledger exported", "ledger.started": "Ledger started", "data.imported": "Data moved into the database",
+    "remediation.proposed": "Repair proposed", "remediation.approved": "Repair approved", "remediation.succeeded": "Repair done", "remediation.failed": "Repair failed", "remediation.rejected": "Repair rejected", "remediation.cancelled": "Repair cancelled", "remediation.blocked": "Repair blocked",
+    "automation.org-off": "Repairs stopped (emergency switch)", "automation.org-on": "Repairs allowed again", "automation.policy-changed": "Repair policy changed", "automation.global-off": "All repairs stopped by the platform admin", "automation.global-on": "Repairs allowed again by the platform admin",
     "incident.opened": "Incident opened", "incident.confirmed": "Security incident confirmed", "incident.classified": "Incident reclassified", "incident.resolved": "Incident resolved", "incident.investigating": "Incident investigation started", "incident.open": "Incident reopened",
     "finding.status-changed": "Finding status changed", "finding.risk-accepted": "Risk accepted", "finding.assigned": "Finding assigned",
     "app.registered": "Application connected", "identity.linked": "Bash Cloud account linked", "integration.deploy-event": "Bash Cloud deployment received",
@@ -373,6 +375,7 @@ window.LucentWorkspace = function (h) {
       <h3 class="fh3">Most likely cause <span class="conf ${g.confidence.level}">${esc(g.confidence.level)} confidence</span></h3><p>${esc(g.probableCause)}</p><p class="faint small">${esc(g.confidence.why)}</p>
       <h3 class="fh3">Other possible explanations</h3><ul class="ilist">${g.alternatives.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>
       <h3 class="fh3">What to do</h3><ol class="ilist">${g.nextSteps.map((x) => `<li>${esc(x)}</li>`).join("")}</ol>
+      <div id="iRepairs"></div>
       ${i.resolution ? `<div class="pnl verdict ok">${ic("shield", 18)}<div><b>Resolved:</b> ${esc(i.resolution)}</div></div>` : ""}
       ${write ? `<div class="fctl">
         <label>Status<select id="iSt">${["open", "investigating", "resolved"].map((x) => `<option value="${x}" ${i.status === x ? "selected" : ""}>${ISTATUS[x][1]}</option>`).join("")}</select></label>
@@ -383,6 +386,12 @@ window.LucentWorkspace = function (h) {
       <h3 class="fh3">Timeline</h3>
       <ol class="fhist">${i.timeline.map((e) => `<li><span class="when">${new Date(e.at).toLocaleString()}</span> <b>${esc(e.actorEmail || "Detective")}</b>: ${esc(e.text)}</li>`).join("")}</ol>
       ${i.signalList.length ? `<details class="adv"><summary>Raw signals (${i.signalList.length})</summary><pre class="raw">${esc(JSON.stringify(i.signalList.map((x) => ({ at: x.at, from: x.source, type: x.type, data: x.data })), null, 2))}</pre></details>` : ""}`);
+    api(`/api/v1/remediations?incident=${id}`).then((x) => {
+      const box = d.querySelector("#iRepairs");
+      if (!box || !x.remediations.length) return;
+      box.innerHTML = `<h3 class="fh3">Repairs</h3>${x.remediations.map((r) => `<button class="ghost small repair-link" data-rid="${esc(r.id)}" type="button">${esc(r.action)} · ${esc(RSTAT[r.status][1])}</button>`).join(" ")}`;
+      box.querySelectorAll("[data-rid]").forEach((b) => { b.onclick = () => { d.close(); openRemediation(b.dataset.rid, ctx, onChange); }; });
+    }).catch(() => {});
     const save = d.querySelector("#iSave");
     if (save) save.onclick = async () => {
       const body = { note: d.querySelector("#iNote").value };
@@ -394,5 +403,103 @@ window.LucentWorkspace = function (h) {
     };
   }
 
-  return { orgView, ledgerView, integrationsView, invitesBanner, wireInvites, sso, protectView, findingsView, openFinding, incidentsView };
+  /* ---------------- Self-Healer (remediation) ---------------- */
+  const RSTAT = { proposed: ["at_risk", "Waiting for approval"], approved: ["at_risk", "Approved"], executing: ["at_risk", "Running"], succeeded: ["secure", "Done"], failed: ["exposed", "Failed"], rejected: ["new", "Rejected"], cancelled: ["new", "Cancelled"], blocked: ["exposed", "Blocked"] };
+  const RISK = { low: "low", medium: "medium", high: "high", critical: "critical" };
+  async function healerView(el, ctx) {
+    el.innerHTML = `<div class="empty">Loading…</div>`;
+    let a, l, assets;
+    try { [a, l, assets] = await Promise.all([api("/api/v1/automation"), api("/api/v1/remediations?status=all"), api("/api/assets")]); } catch (ex) { el.innerHTML = `<div class="empty">${esc(ex.message)}</div>`; return; }
+    const pol = a.policy, ACT = a.actions;
+    const bc = assets.assets.filter((x) => x.provider === "bashcloud");
+    const write = ctx.perms.includes("assets.write");
+    const off = a.globalOff || !pol.enabled;
+    el.innerHTML = `
+      <div class="pg-head"><div><h2>Remediation</h2><p class="muted">Self-Healer repairs apps on Bash Cloud (restart, roll back, block attacks, take offline) only through your policy: each repair has a risk level, the approvals it needs, a health check before and after, and an undo. Bash Cloud also needs your permission on its Security page.</p></div></div>
+      ${off ? `<div class="pnl verdict bad">${ic("alert", 18)}<div><b>Emergency switch on.</b> ${a.globalOff ? "The platform administrator stopped all repairs on this installation." : "Repairs are stopped for this organisation."} Nothing will run until it is turned back on.</div></div>` : ""}
+      <div class="adm-cols">
+        <div class="pnl adm-block"><div class="ph"><h3>${ic("key", 16)} Policy</h3></div>
+          <label class="pol"><input type="checkbox" data-pol="enabled" ${pol.enabled ? "checked" : ""} ${a.canChange ? "" : "disabled"}><span><b>Repairs allowed</b>: turn this off to stop every repair at once (emergency switch).</span></label>
+          <label class="pol"><input type="checkbox" data-pol="autoLow" ${pol.autoLow ? "checked" : ""} ${a.canChange ? "" : "disabled"}><span><b>Run low-risk repairs at once</b> when Detective proposes them (blocking attacks, restarting). Otherwise they wait for one approval.</span></label>
+          <label class="pol"><input type="checkbox" data-pol="autoMedium" ${pol.autoMedium ? "checked" : ""} ${a.canChange ? "" : "disabled"}><span><b>Run medium-risk repairs at once</b> when Detective proposes them (rolling back). Otherwise an owner or admin approves.</span></label>
+          <p class="adm-note">High-risk repairs (taking an app offline) always need an owner or admin other than the proposer. On assets marked critical, every repair needs two of them and a written recovery plan.</p>
+          ${bc.length ? `<div class="critlist"><b>Critical assets</b>${bc.map((x) => `<label class="pol"><input type="checkbox" data-crit="${esc(x.id)}" ${pol.criticalAssets.includes(x.id) ? "checked" : ""} ${a.canChange ? "" : "disabled"}><span>${esc(x.name)}</span></label>`).join("")}</div>` : ""}
+          ${a.canChange ? "" : `<p class="faint small">Only an owner or admin can change the policy.</p>`}
+        </div>
+        <div class="pnl adm-block"><div class="ph"><h3>${ic("server", 16)} Propose a repair</h3></div>
+          ${!bc.length ? `<p class="adm-note">Repairs work on apps hosted on Bash Cloud. Connect one from Bash Cloud with "Activate my free protection".</p>` : !write ? `<p class="adm-note">Your role can see repairs but not propose them.</p>` : `<form id="rForm" class="rform">
+            <select name="asset" aria-label="App">${bc.map((x) => `<option value="${esc(x.id)}" data-prev="${esc(x.deployment?.previousCommit || "")}">${esc(x.name)}</option>`).join("")}</select>
+            <select name="action" aria-label="Repair">${Object.entries(ACT).filter(([k]) => k !== "shield.set" && k !== "start").map(([k, v]) => `<option value="${k}">${esc(v.label)} (${v.risk} risk)</option>`).join("")}</select>
+            <input name="commit" placeholder="Version (commit) to roll back to" hidden>
+            <textarea name="reason" rows="2" maxlength="500" placeholder="Why is it needed?"></textarea>
+            <button class="btn small" type="submit">Propose</button><div class="err" id="rErr" role="alert"></div></form>`}
+        </div>
+      </div>
+      <div class="pnl adm-block"><div class="ph"><h3>${ic("radar", 16)} Repairs</h3></div>
+        <div class="adm-table"><table><thead><tr><th>Repair</th><th>App</th><th>Risk</th><th>Status</th><th>Proposed by</th><th>When</th></tr></thead><tbody>
+          ${l.remediations.map((r) => `<tr class="click" data-rid="${esc(r.id)}"><td><b>${esc(ACT[r.action].label)}</b>${r.params.commit ? `<div class="sub mono">${esc(String(r.params.commit).slice(0, 7))}</div>` : ""}</td><td>${esc(r.assetName)}</td><td><span class="sev ${RISK[r.risk]}">${r.risk}</span></td><td><span class="tag ${RSTAT[r.status][0]}">${RSTAT[r.status][1]}</span></td><td>${esc(r.proposedBy.email)}</td><td>${timeAgo(r.createdAt)}</td></tr>`).join("") || `<tr><td colspan="6">No repairs yet. Detective proposes them when an incident can be fixed this way, or propose one yourself.</td></tr>`}
+        </tbody></table></div></div>`;
+    const reload = () => healerView(el, ctx);
+    el.querySelectorAll("[data-pol]").forEach((c) => { c.onchange = async () => {
+      if (c.dataset.pol === "enabled" && !c.checked && !confirm("Stop every repair for this organisation?")) { c.checked = true; return; }
+      try { await api("/api/v1/automation", { method: "PATCH", body: { [c.dataset.pol]: c.checked } }); } catch (ex) { alert(ex.message); }
+      reload();
+    }; });
+    el.querySelectorAll("[data-crit]").forEach((c) => { c.onchange = async () => {
+      const ids = [...el.querySelectorAll("[data-crit]")].filter((x) => x.checked).map((x) => x.dataset.crit);
+      try { await api("/api/v1/automation", { method: "PATCH", body: { criticalAssets: ids } }); } catch (ex) { alert(ex.message); }
+      reload();
+    }; });
+    const f = el.querySelector("#rForm");
+    if (f) {
+      const sync = () => { const rb = f.action.value === "rollback"; f.commit.hidden = !rb; if (rb && !f.commit.value) f.commit.value = f.asset.selectedOptions[0]?.dataset.prev || ""; };
+      f.action.onchange = sync; f.asset.onchange = () => { f.commit.value = ""; sync(); }; sync();
+      f.onsubmit = async (e) => {
+        e.preventDefault();
+        const err = el.querySelector("#rErr"); err.textContent = "";
+        try {
+          const r = (await api("/api/v1/remediations", { method: "POST", body: { assetId: f.asset.value, action: f.action.value, params: f.action.value === "rollback" ? { commit: f.commit.value.trim() } : {}, reason: f.reason.value } })).remediation;
+          reload(); openRemediation(r.id, ctx, reload);
+        } catch (ex) { err.textContent = ex.message; }
+      };
+    }
+    el.querySelectorAll("[data-rid]").forEach((r) => { r.onclick = () => openRemediation(r.dataset.rid, ctx, reload); });
+  }
+
+  async function openRemediation(id, ctx, onChange) {
+    let r, ACT;
+    try { r = (await api(`/api/v1/remediations/${id}`)).remediation; ACT = (await api("/api/v1/automation")).actions; } catch (ex) { return alert(ex.message); }
+    const write = ctx.perms.includes("assets.write");
+    const canApprove = write && r.status === "proposed" && r.policy.approverRoles.includes(ctx.role);
+    const hl = (x) => (x ? `<span class="tag ${x.ok ? "secure" : "exposed"}">${x.ok ? "Healthy" : "Not healthy"}</span> ${esc(x.detail)}` : "Not checked yet");
+    const d = h.drawer(`<h2>${esc(ACT[r.action].label)}</h2>
+      <div class="sub">${esc(r.assetName)}${r.params.commit ? ` · to version ${esc(String(r.params.commit).slice(0, 7))}` : ""} · repair ${esc(r.id.slice(0, 8))}</div>
+      <div class="fmeta"><span class="sev ${r.risk}">${r.risk} risk</span><span class="tag ${RSTAT[r.status][0]}">${RSTAT[r.status][1]}</span><span class="faint">Proposed by ${esc(r.proposedBy.email)} ${timeAgo(r.createdAt)}</span></div>
+      <p>${esc(r.reason)}</p><p class="faint small">${esc(ACT[r.action].explain)}</p>
+      <h3 class="fh3">Policy decision</h3><p>${esc(r.policy.reasons.join(" "))}</p>
+      <p class="faint small">Approvals: ${r.approvals.length} of ${r.policy.approvalsNeeded}${r.approvals.length ? `, by ${r.approvals.map((x) => esc(x.email)).join(", ")}` : ""}.</p>
+      ${r.recoveryPlan ? `<h3 class="fh3">Recovery plan</h3><p>${esc(r.recoveryPlan)}</p>` : ""}
+      ${r.validation ? `<h3 class="fh3">Checks before running</h3><ul class="ilist">${r.validation.checks.map((c) => `<li>${esc(c)}</li>`).join("")}</ul>` : ""}
+      ${r.health ? `<h3 class="fh3">Health</h3><p>Before: ${hl(r.health.before)}</p><p>After: ${hl(r.health.after)}</p>` : ""}
+      ${r.execution?.error ? `<div class="pnl verdict bad">${ic("alert", 18)}<div><b>${esc(r.execution.error)}</b> Nothing else was attempted.</div></div>` : ""}
+      ${r.rollbackRef ? `<p><b>Undo:</b> ${esc(r.rollbackRef.note)}</p>` : ""}
+      <div class="arow2">
+        ${canApprove ? `${r.risk === "critical" && !r.recoveryPlan ? `<label class="lf">Recovery plan (what to do if this makes things worse)<textarea id="rPlan" rows="2" maxlength="2000"></textarea></label>` : ""}<button class="btn small" id="rOk" type="button">Approve</button><button class="ghost small" id="rNo" type="button">Reject</button>` : ""}
+        ${write && ["proposed", "approved"].includes(r.status) && !canApprove ? `<button class="ghost small" id="rCancel" type="button">Cancel</button>` : ""}
+        ${write && r.status === "succeeded" && r.rollbackRef ? `<button class="ghost small" id="rUndo" type="button">Propose the undo</button>` : ""}
+      </div>
+      <div class="err" id="rErr2" role="alert"></div>
+      <h3 class="fh3">Timeline</h3><ol class="fhist">${r.timeline.map((e) => `<li><span class="when">${new Date(e.at).toLocaleString()}</span> <b>${esc(e.actorEmail || "Self-Healer")}</b>: ${esc(e.text)}</li>`).join("")}</ol>`);
+    const err = d.querySelector("#rErr2");
+    const act = async (path, body = {}) => {
+      try { const x = (await api(`/api/v1/remediations/${id}/${path}`, { method: "POST", body })).remediation; d.close(); onChange(); setTimeout(() => openRemediation(x.id, ctx, onChange), 400); }
+      catch (ex) { err.textContent = ex.message; }
+    };
+    const ok = d.querySelector("#rOk"); if (ok) ok.onclick = () => act("approve", { recoveryPlan: d.querySelector("#rPlan")?.value });
+    const no = d.querySelector("#rNo"); if (no) no.onclick = () => act("reject", { reason: prompt("Why reject it?") || "" });
+    const ca = d.querySelector("#rCancel"); if (ca) ca.onclick = () => act("cancel");
+    const un = d.querySelector("#rUndo"); if (un) un.onclick = () => act("undo");
+  }
+
+  return { orgView, ledgerView, integrationsView, invitesBanner, wireInvites, sso, protectView, findingsView, openFinding, incidentsView, healerView, openRemediation };
 };

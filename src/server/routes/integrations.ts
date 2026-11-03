@@ -9,9 +9,12 @@ import { verifyToken, TokenError, connectionStatus, noteEvent, registerApp, reco
 import { scanOptionsFor } from "../access.ts";
 import { summary } from "../monitor.ts";
 import { runScan } from "../../engine.ts";
+import { signal } from "../detective.ts";
 import { audit, need, type Ctx } from "./ctx.ts";
 
 const eventLimit = limiter(600, 60_000);
+/** What Bash Cloud may send. Anything else is stored and ignored. */
+const SIGNALS = ["deploy.succeeded", "deploy.failed", "app.crashed", "app.restarted", "shield.attacks"];
 
 /** Bash Cloud posts signed deployment events here. No session: the signature is the proof. */
 export async function integrationPublicRoutes(req: IncomingMessage, res: ServerResponse, path: string, method: string): Promise<boolean> {
@@ -33,11 +36,24 @@ export async function integrationPublicRoutes(req: IncomingMessage, res: ServerR
   const userId = store.identity("bashcloud", p.sub);
   // The same event twice (a retry, or a replay) changes nothing.
   if (!store.saveEvent({ id, provider: "bashcloud", type, subject: p.sub, status: userId ? "done" : "pending", doc: p })) { json(res, 200, { ok: true, duplicate: true }); return true; }
-  if (type !== "deploy.succeeded") { store.markEvent(id, "ignored"); json(res, 200, { ok: true, ignored: true }); return true; }
-  if (!userId) { json(res, 202, { ok: true, pending: true }); return true; }
+  if (!SIGNALS.includes(type)) { store.markEvent(id, "ignored"); json(res, 200, { ok: true, ignored: true }); return true; }
+  if (!userId) {
+    // Only deployments wait for someone to link their account; telemetry about apps we do not know yet is not kept.
+    if (type !== "deploy.succeeded") store.markEvent(id, "ignored");
+    json(res, 202, { ok: true, pending: type === "deploy.succeeded" }); return true;
+  }
   const user = store.user(userId)!;
   const org = store.personalOrg(userId);
   if (!org) { store.markEvent(id, "ignored"); json(res, 200, { ok: true, ignored: true }); return true; }
+  if (type !== "deploy.succeeded") {
+    const assetId = p.app ? store.hostedAsset("bashcloud", p.app.id, org.id) : undefined;
+    const asset = assetId ? store.get(assetId) : undefined;
+    if (!asset) { store.markEvent(id, "ignored"); json(res, 200, { ok: true, ignored: true }); return true; }
+    const inc = signal({ orgId: org.id, asset, source: "bashcloud", type, data: p.data ?? {} });
+    if (inc && inc.signals === 1) record({ action: "incident.opened", orgId: org.id, target: asset.target, detail: { incident: inc.id, title: inc.diagnosis.title, classification: inc.classification, severity: inc.severity }, ip });
+    json(res, 200, { ok: true, incident: inc?.id ?? null });
+    return true;
+  }
   const what = applyDeployEvent(p, user, org);
   record({ action: "integration.deploy-event", orgId: org.id, target: p.app?.url ?? null, detail: { provider: "bashcloud", event: p.jti, result: what }, ip });
   json(res, 200, { ok: true, result: what });

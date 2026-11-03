@@ -74,7 +74,7 @@
 
   // ---------- shell ----------
   function shell() {
-    const nav = [["dashboard", "home", "Dashboard"], ["assets", "assets", "Assets"], ["findings", "alert", "Findings"], ["reports", "reports", "Activity"], ["org", "key", "Organisation"], ["ledger", "shield", "Trust Ledger"], ["integrations", "server", "Integrations"], ["settings", "gear", "Settings"]];
+    const nav = [["dashboard", "home", "Dashboard"], ["assets", "assets", "Assets"], ["findings", "alert", "Findings"], ["incidents", "radar", "Incidents"], ["reports", "reports", "Activity"], ["org", "key", "Organisation"], ["ledger", "shield", "Trust Ledger"], ["integrations", "server", "Integrations"], ["settings", "gear", "Settings"]];
     if (ADMIN) nav.push(["admin", "key", "Admin"]);
     root.innerHTML = `<div class="app">
       <aside class="side">
@@ -197,6 +197,7 @@
     else if (VIEW === "ledger") W.ledgerView(el, ctxNow());
     else if (VIEW === "integrations") W.integrationsView(el);
     else if (VIEW === "findings") W.findingsView(el, ctxNow());
+    else if (VIEW === "incidents") W.incidentsView(el, ctxNow());
     if (VIEW === "dashboard") wireDashboard();
     // Invitations, and a clear note when this role cannot change anything.
     const notes = W.invitesBanner(INVITES) + (ORG && !can("assets.write") ? `<div class="pnl note-pnl">${ic("key", 16)}<div>You have <b>${esc(ROLE)}</b> access to <b>${esc(ORG.name)}</b>: you can look, but not scan or change anything.</div></div>` : "");

@@ -117,6 +117,29 @@ const MIGRATIONS: string[] = [
      at TEXT NOT NULL, actor_id TEXT, actor_email TEXT, kind TEXT NOT NULL, text TEXT NOT NULL
    );
    CREATE INDEX finding_events_f ON finding_events(finding_id, id);`,
+
+  // 5: Detective: raw signals, and the incidents they are grouped into.
+  `CREATE TABLE signals (
+     id TEXT PRIMARY KEY, org_id TEXT NOT NULL REFERENCES orgs(id) ON DELETE CASCADE,
+     asset_id TEXT REFERENCES assets(id) ON DELETE CASCADE, at TEXT NOT NULL,
+     source TEXT NOT NULL, type TEXT NOT NULL, incident_id TEXT, doc TEXT NOT NULL
+   );
+   CREATE INDEX signals_asset ON signals(asset_id, at);
+   CREATE INDEX signals_org ON signals(org_id, at);
+   CREATE TABLE incidents (
+     id TEXT PRIMARY KEY, org_id TEXT NOT NULL REFERENCES orgs(id) ON DELETE CASCADE,
+     asset_id TEXT REFERENCES assets(id) ON DELETE SET NULL,
+     rule TEXT NOT NULL,
+     classification TEXT NOT NULL CHECK (classification IN ('normal_load','application_defect','configuration_mistake','infrastructure_failure','suspicious_activity','confirmed_incident','inconclusive')),
+     severity TEXT NOT NULL CHECK (severity IN ('critical','high','medium','low')),
+     status TEXT NOT NULL CHECK (status IN ('open','investigating','resolved')),
+     opened_at TEXT NOT NULL, updated_at TEXT NOT NULL, resolved_at TEXT, doc TEXT NOT NULL
+   );
+   CREATE INDEX incidents_org ON incidents(org_id, status, opened_at);
+   CREATE TABLE incident_events (
+     id INTEGER PRIMARY KEY AUTOINCREMENT, incident_id TEXT NOT NULL REFERENCES incidents(id) ON DELETE CASCADE,
+     at TEXT NOT NULL, actor_email TEXT, kind TEXT NOT NULL, text TEXT NOT NULL
+   );`,
 ];
 
 function migrate(): void {

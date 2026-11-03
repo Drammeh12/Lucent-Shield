@@ -108,6 +108,7 @@ window.LucentWorkspace = function (h) {
     "org.created": "Organisation created", "org.renamed": "Organisation renamed", "org.deleted": "Organisation deleted",
     "member.invited": "Member invited", "member.joined": "Member joined", "member.removed": "Member removed", "member.left": "Member left", "member.role-changed": "Role changed", "member.invite-cancelled": "Invitation cancelled", "member.invite-declined": "Invitation declined",
     "plan.changed": "Plan changed", "ledger.verified": "Ledger checked", "ledger.exported": "Ledger exported", "ledger.started": "Ledger started", "data.imported": "Data moved into the database",
+    "incident.opened": "Incident opened", "incident.confirmed": "Security incident confirmed", "incident.classified": "Incident reclassified", "incident.resolved": "Incident resolved", "incident.investigating": "Incident investigation started", "incident.open": "Incident reopened",
     "finding.status-changed": "Finding status changed", "finding.risk-accepted": "Risk accepted", "finding.assigned": "Finding assigned",
     "app.registered": "Application connected", "identity.linked": "Bash Cloud account linked", "integration.deploy-event": "Bash Cloud deployment received",
     "sso.rejected": "Bash Cloud sign-on refused", "sso.replayed": "Reused Bash Cloud sign-on refused", "integration.event-rejected": "Bash Cloud event refused",
@@ -332,5 +333,66 @@ window.LucentWorkspace = function (h) {
     };
   }
 
-  return { orgView, ledgerView, integrationsView, invitesBanner, wireInvites, sso, protectView, findingsView, openFinding };
+  /* ---------------- incidents (Detective) ---------------- */
+  const ISTATUS = { open: ["exposed", "Open"], investigating: ["at_risk", "Investigating"], resolved: ["secure", "Resolved"] };
+  async function incidentsView(el, ctx, status = "active") {
+    el.innerHTML = `<div class="empty">Loading…</div>`;
+    let d, m;
+    try { [d, m] = await Promise.all([api(`/api/v1/incidents?status=${status}`), api("/api/v1/incidents/metrics")]); } catch (ex) { el.innerHTML = `<div class="empty">${esc(ex.message)}</div>`; return; }
+    const CLS = m.classes;
+    const tile = (n, label, sub, cls = "") => `<div class="ftile ${cls}"><div class="n">${n}</div><div class="l">${label}</div>${sub ? `<div class="s">${sub}</div>` : ""}</div>`;
+    el.innerHTML = `
+      <div class="pg-head"><div><h2>Incidents</h2><p class="muted">Detective groups what Bash Cloud and the assessments report (attacks, crashes, failed deployments, new weaknesses) into incidents, and explains each with its evidence. It uses fixed rules, not AI, and only a person can confirm a security incident.</p></div></div>
+      <div class="ftiles">
+        ${tile(m.active, "Active incidents", SEV.filter((x) => m.activeBySeverity[x]).map((x) => `${m.activeBySeverity[x]} ${x}`).join(", ") || "None", m.activeBySeverity.critical + m.activeBySeverity.high ? "bad" : m.active ? "" : "ok")}
+        ${tile(m.attacksBlocked24h, "Attacks blocked in 24 hours", "by Lucent Shield on Bash Cloud", m.attacksBlocked24h ? "ok" : "")}
+        ${tile(m.signals24h, "Signals in 24 hours", "everything Detective looked at")}
+        ${tile(m.meanHoursToResolve === null ? "–" : `${m.meanHoursToResolve} h`, "Average time to resolve", m.resolved90 ? `over ${m.resolved90} in 90 days` : "appears after the first one is resolved")}
+      </div>
+      <div class="ffilter"><select id="iStatus" aria-label="Status">${[["active", "Open and investigating"], ["open", "Open"], ["investigating", "Investigating"], ["resolved", "Resolved"], ["all", "All"]].map(([v, l]) => `<option value="${v}" ${status === v ? "selected" : ""}>${l}</option>`).join("")}</select></div>
+      <div class="pnl adm-block"><div class="adm-table"><table><thead><tr><th>Severity</th><th>Incident</th><th>Kind</th><th>Status</th><th>Signals</th><th>Last activity</th></tr></thead><tbody>
+        ${d.incidents.map((i) => `<tr class="click" data-iid="${esc(i.id)}"><td><span class="sev ${i.severity}">${i.severity}</span></td><td><b>${esc(i.diagnosis.title)}</b><div class="sub">${esc(i.assetName)}${i.diagnosis.humanReview?.needed && i.status !== "resolved" ? " · needs a person" : ""}</div></td>
+          <td>${esc(CLS[i.classification])}</td><td><span class="tag ${ISTATUS[i.status][0]}">${ISTATUS[i.status][1]}</span></td><td>${i.signals}</td><td>${timeAgo(i.updatedAt)}</td></tr>`).join("") || `<tr><td colspan="6">${status === "active" ? "No incidents. Detective is watching what Bash Cloud and the assessments report." : "None."}</td></tr>`}
+      </tbody></table></div></div>`;
+    el.querySelector("#iStatus").onchange = (e) => incidentsView(el, ctx, e.target.value);
+    el.querySelectorAll("[data-iid]").forEach((r) => { r.onclick = () => openIncident(r.dataset.iid, ctx, CLS, () => incidentsView(el, ctx, status)); });
+  }
+
+  async function openIncident(id, ctx, CLS, onChange) {
+    let i;
+    try { i = (await api(`/api/v1/incidents/${id}`)).incident; } catch (ex) { return alert(ex.message); }
+    const g = i.diagnosis;
+    const write = ctx.perms.includes("assets.write");
+    const boss = ctx.role === "owner" || ctx.role === "admin";
+    const d = h.drawer(`<h2>${esc(g.title)}</h2>
+      <div class="sub">${esc(i.assetName)} · opened ${new Date(i.openedAt).toLocaleString()}</div>
+      <div class="fmeta"><span class="sev ${i.severity}">${i.severity}</span><span class="tag ${ISTATUS[i.status][0]}">${ISTATUS[i.status][1]}</span><span class="tag new">${esc(CLS[i.classification])}</span><span class="faint">${i.signals} ${i.signals === 1 ? "signal" : "signals"} · explained by rules, not AI</span></div>
+      ${g.humanReview?.needed && i.status !== "resolved" ? `<div class="pnl verdict bad">${ic("alert", 18)}<div><b>A person should look at this.</b> ${esc(g.humanReview.why)}</div></div>` : ""}
+      <p>${esc(g.summary)}</p>
+      <h3 class="fh3">Evidence</h3><ul class="ilist">${g.evidence.map((e) => `<li>${esc(e.text)}</li>`).join("")}</ul>
+      <h3 class="fh3">Most likely cause <span class="conf ${g.confidence.level}">${esc(g.confidence.level)} confidence</span></h3><p>${esc(g.probableCause)}</p><p class="faint small">${esc(g.confidence.why)}</p>
+      <h3 class="fh3">Other possible explanations</h3><ul class="ilist">${g.alternatives.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>
+      <h3 class="fh3">What to do</h3><ol class="ilist">${g.nextSteps.map((x) => `<li>${esc(x)}</li>`).join("")}</ol>
+      ${i.resolution ? `<div class="pnl verdict ok">${ic("shield", 18)}<div><b>Resolved:</b> ${esc(i.resolution)}</div></div>` : ""}
+      ${write ? `<div class="fctl">
+        <label>Status<select id="iSt">${["open", "investigating", "resolved"].map((x) => `<option value="${x}" ${i.status === x ? "selected" : ""}>${ISTATUS[x][1]}</option>`).join("")}</select></label>
+        <label>Kind<select id="iCl">${Object.entries(CLS).filter(([k]) => boss || k !== "confirmed_incident" || i.classification === k).map(([k, v]) => `<option value="${k}" ${i.classification === k ? "selected" : ""}>${esc(v)}</option>`).join("")}</select></label>
+        <label class="lf">Note (needed to confirm an incident or resolve a serious one)<textarea id="iNote" rows="2" maxlength="1000"></textarea></label>
+        <button class="btn small" id="iSave" type="button">Save</button></div>` : ""}
+      <div class="err" id="iErr" role="alert"></div>
+      <h3 class="fh3">Timeline</h3>
+      <ol class="fhist">${i.timeline.map((e) => `<li><span class="when">${new Date(e.at).toLocaleString()}</span> <b>${esc(e.actorEmail || "Detective")}</b>: ${esc(e.text)}</li>`).join("")}</ol>
+      ${i.signalList.length ? `<details class="adv"><summary>Raw signals (${i.signalList.length})</summary><pre class="raw">${esc(JSON.stringify(i.signalList.map((x) => ({ at: x.at, from: x.source, type: x.type, data: x.data })), null, 2))}</pre></details>` : ""}`);
+    const save = d.querySelector("#iSave");
+    if (save) save.onclick = async () => {
+      const body = { note: d.querySelector("#iNote").value };
+      const st = d.querySelector("#iSt").value, cl = d.querySelector("#iCl").value;
+      if (st !== i.status) body.status = st;
+      if (cl !== i.classification) body.classification = cl;
+      try { await api(`/api/v1/incidents/${id}`, { method: "PATCH", body }); d.close(); onChange(); openIncident(id, ctx, CLS, onChange); }
+      catch (ex) { d.querySelector("#iErr").textContent = ex.message; }
+    };
+  }
+
+  return { orgView, ledgerView, integrationsView, invitesBanner, wireInvites, sso, protectView, findingsView, openFinding, incidentsView };
 };

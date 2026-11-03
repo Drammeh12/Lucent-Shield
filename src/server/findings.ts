@@ -51,8 +51,8 @@ function event(findingId: string, kind: string, text: string, actor?: { id: stri
 }
 
 /** Compares one assessment with what is known. Returns how many findings were opened, reopened and confirmed fixed. */
-export function syncScan(asset: Asset, findings: Finding[], at: string): { opened: number; reopened: number; fixed: number } {
-  const out = { opened: 0, reopened: 0, fixed: 0 };
+export function syncScan(asset: Asset, findings: Finding[], at: string): { opened: number; reopened: number; fixed: number; serious: { id: string; title: string; severity: string; rule: string }[] } {
+  const out = { opened: 0, reopened: 0, fixed: 0, serious: [] as { id: string; title: string; severity: string; rule: string }[] };
   if (!asset.orgId) return out;
   const reached = shieldFor(findings) !== "new";
   if (!reached) return out;
@@ -69,12 +69,13 @@ export function syncScan(asset: Asset, findings: Finding[], at: string): { opene
       if (row) {
         const reopen = row.status === "fixed";
         db.prepare(`UPDATE findings SET last_seen = ?, severity = ?, doc = ?${reopen ? ", status = 'open', fixed_at = NULL" : ""} WHERE id = ?`).run(at, f.severity, JSON.stringify(f), row.id);
-        if (reopen) { event(row.id, "reopened", `Found again in the assessment of ${day}, after it had been fixed.`, null, at); out.reopened++; }
+        if (reopen) { event(row.id, "reopened", `Found again in the assessment of ${day}, after it had been fixed.`, null, at); out.reopened++; if (f.severity === "critical" || f.severity === "high") out.serious.push({ id: row.id, title: f.title, severity: f.severity, rule: f.rule }); }
       } else {
         const id = randomUUID();
         db.prepare("INSERT INTO findings (id, org_id, asset_id, fingerprint, rule, severity, status, first_seen, last_seen, doc) VALUES (?, ?, ?, ?, ?, ?, 'open', ?, ?, ?)").run(id, asset.orgId, asset.id, fp, f.rule, f.severity, at, at, JSON.stringify(f));
         event(id, "opened", `Found in the assessment of ${day}.`, null, at);
         out.opened++;
+        if (f.severity === "critical" || f.severity === "high") out.serious.push({ id, title: f.title, severity: f.severity, rule: f.rule });
       }
     }
     for (const [fp, row] of known) {

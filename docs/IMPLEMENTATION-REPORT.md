@@ -1,6 +1,15 @@
-# Implementation report: Lucent Shield 0.21 and Bash Cloud
+# Implementation report: Lucent Shield 0.22 and Bash Cloud
 
 Stage 1 of the Master Product Architecture directive: **foundation and the Bash Cloud link**, chosen by the founder from three options. Database: SQLite now, PostgreSQL-ready. Two-step login: stays compulsory for everyone.
+
+## Stage 3 (0.22): Detective
+
+- **Signals.** Bash Cloud now sends, for people who activated Lucent Shield: successful and failed deployments, crashes, restarts, and every minute a summary of the attacks its shield saw (counts by kind and rule, top sources, samples). Assessments add new critical or high findings, a site that stopped answering, and one that answers again. Every signal is kept, checked and clipped.
+- **Rules, not AI.** Attacks: below a threshold they are background noise (kept, counted, no incident); above it, or when any got through in watch mode, or when they target a weakness already found in the app or its repository, an incident opens. Availability: a crash or restarts soon after a deployment point at the new version; a connection error points at a dependency; failed deployments and unreachable sites are explained separately. New serious weaknesses are tied to the deployment before them when there was one.
+- **Each incident** has evidence linked to its signals, a confidence with the reason, the probable cause, other explanations, next steps, and whether a person must look. Related signals join one incident. New incidents ring the alert bell and go to the Trust Ledger.
+- **People decide.** Only an owner or admin can confirm a security incident, with a reason; resolving a high or critical one needs a note; the rules never overwrite a person's classification.
+- Files: `src/server/detective.ts`, `routes/incidents.ts`, migration 5, Incidents page; Bash Cloud `src/core/lucent.ts` (`send`), `src/core/shield.ts` (`since`), event wiring in `src/server.ts`.
+- Tests: Lucent Shield **86 of 86**, Bash Cloud **45 of 45**, including noise staying quiet, joining, escalation, crash after deployment, new weakness after deployment, confirmation rules and isolation.
 
 ## Stage 2 (0.21): findings you can track
 

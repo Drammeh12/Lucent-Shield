@@ -63,6 +63,19 @@ A finding is opened by an assessment, worked on by people, and marked fixed only
 | `PATCH /api/v1/findings/:id` | assets.write | `{status: open, in_progress or accepted, reason}` (accepting needs owner or admin and a reason), and/or `{assigneeId}` (a member, or null) |
 | `POST /api/v1/findings/:id/comments` | any role but viewer | `{text}` |
 
+## Incidents (Detective)
+
+Signals from Bash Cloud (`deploy.succeeded`, `deploy.failed`, `app.crashed`, `app.restarted`, `shield.attacks`) and from assessments (`scan.new_serious`, `scan.unreachable`, `scan.recovered`) are stored and run through fixed rules. Below the attack threshold (25 blocked requests, or 5 from one source, in a summary, with none let through, no password guessing and no matching open weakness) nothing is opened. Related signals within 6 hours join the open incident for the same asset and rule.
+
+| Method and path | Permission | What it does |
+|---|---|---|
+| `GET /api/v1/incidents?status=active,open,investigating,resolved,all` | view | Worst and most recent first |
+| `GET /api/v1/incidents/metrics` | view | Active by severity, attacks blocked and signals in 24 hours, average hours to resolve (90 days), and the classification names |
+| `GET /api/v1/incidents/:id` | view | The incident, its diagnosis (evidence, confidence, probable cause, alternatives, next steps, human review), timeline and raw signals |
+| `PATCH /api/v1/incidents/:id` | assets.write | `{status, classification, note}`. Confirming a security incident needs owner or admin and a note; resolving a high or critical one needs a note. A person's classification is never overwritten by the rules |
+
+Classifications: `normal_load`, `application_defect`, `configuration_mistake`, `infrastructure_failure`, `suspicious_activity`, `confirmed_incident` (people only), `inconclusive`.
+
 ## Trust Ledger
 
 | Method and path | Permission | What it does |

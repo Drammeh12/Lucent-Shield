@@ -19,6 +19,7 @@
 import { createPublicKey, verify as verifySig, type KeyObject } from "node:crypto";
 import { store, type Asset, type Org, type User } from "./store.ts";
 import { record } from "./ledger.ts";
+import { signal } from "./detective.ts";
 import type { PendingApp } from "./sessions.ts";
 
 export interface BcPayload {
@@ -34,6 +35,8 @@ export interface BcPayload {
   name?: string;
   app?: PendingApp;
   event?: { type: string };
+  /** Telemetry carried by the event (crash error, attack summary). Checked and clipped by Detective. */
+  data?: Record<string, unknown>;
 }
 
 const BASE = () => (process.env.LUCENT_BASHCLOUD_URL ?? "").trim().replace(/\/+$/, "");
@@ -163,6 +166,7 @@ export const STANDING = "Standing permission given when activating Lucent Shield
 export function applyDeployEvent(p: BcPayload, user: User, org: Org): string {
   if (!p.app) return "No app in the event.";
   const { asset, created, newDeploy } = registerApp(org, p.app, null, null);
+  signal({ orgId: org.id, asset, source: "bashcloud", type: "deploy.succeeded", data: { commit: p.app.commit, deployedAt: p.app.deployedAt } });
   if (created) {
     recordStandingPermission(org, asset, user, null, STANDING);
     store.updateAsset(asset.id, (a) => { a.scanQueued = true; });

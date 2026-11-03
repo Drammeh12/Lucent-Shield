@@ -646,3 +646,7 @@ tr.click { cursor: pointer; } tr.click:hover td { background: rgba(255,255,255,.
 .fcom { display: flex; gap: 8px; margin-top: 12px; } .fcom input { flex: 1; }
 .planchip[hidden] { display: none; }
 .drawer .detail + .fix { margin-top: 10px; }
+.ilist { margin: 0 0 10px; padding-left: 20px; color: var(--text); line-height: 1.55; font-size: 13.5px; } .ilist li { margin: 4px 0; }
+.conf { font-size: 11.5px; font-weight: 600; padding: 2px 8px; border-radius: 999px; margin-left: 6px; border: 1px solid var(--line); color: var(--muted); }
+.conf.high { color: var(--green); border-color: rgba(47,230,166,.35); } .conf.low { color: var(--amber); border-color: rgba(245,158,11,.35); }
+.raw { max-height: 260px; overflow: auto; font-size: 11.5px; }

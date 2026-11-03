@@ -9,6 +9,7 @@ import { countBySeverity, type Finding, type ScanResult } from "../types.ts";
 import { shieldFor, type AssetKind, type Shield } from "../engine.ts";
 import { db, tx, getMeta, setMeta, parse, parseAll } from "./db.ts";
 import { syncScan } from "./findings.ts";
+import { signal } from "./detective.ts";
 
 export type Role = "owner" | "admin" | "security" | "auditor" | "viewer";
 export const ROLES: Role[] = ["owner", "admin", "security", "auditor", "viewer"];
@@ -97,7 +98,7 @@ export interface Asset {
   scanQueued?: boolean;
 }
 
-export type AlertType = "worsened" | "recovered" | "new-issues";
+export type AlertType = "worsened" | "recovered" | "new-issues" | "incident";
 
 export interface Alert {
   id: string;
@@ -443,6 +444,7 @@ export const store = {
     return Number(db.prepare("DELETE FROM assets WHERE id = ?").run(id).changes) > 0;
   },
   saveScan(id: string, result: ScanResult, byUserId?: string): Asset | undefined {
+    const before = this.get(id);
     const asset = this.updateAsset(id, (a) => {
       a.lastScanAt = result.finishedAt;
       a.findings = result.findings;
@@ -453,7 +455,14 @@ export const store = {
       a.scanQueued = false;
     });
     if (!asset) return undefined;
-    syncScan(asset, result.findings, result.finishedAt);
+    const sync = syncScan(asset, result.findings, result.finishedAt);
+    // Detective: what changed since the last assessment. The first assessment is the baseline, not news.
+    if (asset.orgId && before?.lastScanAt) {
+      const reachedNow = asset.shield !== "new", reachedBefore = before.shield !== "new";
+      if (!reachedNow && reachedBefore) signal({ orgId: asset.orgId, asset, source: "scan", type: "scan.unreachable", data: { reason: result.findings.find((f) => f.severity !== "info")?.title ?? "The assessment could not reach it." }, at: result.finishedAt });
+      else if (reachedNow && !reachedBefore) signal({ orgId: asset.orgId, asset, source: "scan", type: "scan.recovered", at: result.finishedAt });
+      if (sync.serious.length) signal({ orgId: asset.orgId, asset, source: "scan", type: "scan.new_serious", data: { opened: sync.serious }, at: result.finishedAt });
+    }
     setMeta("scans", String(Number(getMeta("scans") ?? 0) + 1));
     const who = byUserId ?? asset.ownerId;
     if (who) this.updateUser(who, (u) => { u.scans = (u.scans ?? 0) + 1; });

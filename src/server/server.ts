@@ -17,6 +17,7 @@ import { startMonitor } from "./monitor.ts";
 import { startExternalTrial } from "./plans.ts";
 import { syncScan } from "./findings.ts";
 import { findingRoutes } from "./routes/findings.ts";
+import { incidentRoutes } from "./routes/incidents.ts";
 import { json, clientIp, sameSite, HTTPS, CSP } from "./http.ts";
 import { sessionOf, activeOrg } from "./sessions.ts";
 import { VERSION } from "../engine.ts";
@@ -83,7 +84,7 @@ async function api(req: IncomingMessage, res: ServerResponse, url: URL): Promise
   // The favicon of a site, fetched server-side so the page can show it under its strict CSP.
   if (path === "/api/favicon" && method === "GET") return favicon(res, url);
 
-  for (const route of [adminRoutes, orgRoutes, ledgerRoutes, integrationRoutes, findingRoutes, assetRoutes]) if (await route(ctx)) return;
+  for (const route of [adminRoutes, orgRoutes, ledgerRoutes, integrationRoutes, findingRoutes, incidentRoutes, assetRoutes]) if (await route(ctx)) return;
   json(res, 404, { error: "Unknown endpoint." });
 }
 

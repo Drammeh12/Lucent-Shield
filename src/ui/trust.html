@@ -67,7 +67,8 @@
     <li>A website is assessed only after its owner proves control of it: a DNS record, a file on the site, a review by our team, or, for apps on Bash Cloud, a signed message from Bash Cloud.</li>
     <li>Each assessment needs its own permission, recorded with who gave it, when and from which address. Monitoring is a standing permission, recorded the same way, and can be paused at any time.</li>
     <li>The checks are read-only. Lucent Shield does not exploit, attack or change anything.</li>
-    <li>Private and internal network addresses are refused as targets.</li>
+    <li>Addresses inside private networks, the server itself and cloud metadata services are refused as targets, so Lucent Shield cannot be used to reach systems behind a firewall. (An organisation running its own installation inside its network can allow its internal addresses; cloud metadata stays refused.)</li>
+    <li>Lucent Shield sends no usage data, analytics or telemetry anywhere.</li>
   </ul>
 
   <h2>The Trust Ledger</h2>

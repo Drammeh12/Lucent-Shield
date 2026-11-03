@@ -1,8 +1,9 @@
 // Findings: the organisation's list of problems, each with a status, an owner and a history.
 import { store } from "../store.ts";
+import { scopeFor } from "../departments.ts";
 import { json, readBody } from "../http.ts";
 import { list, get, setStatus, assign, comment, metrics, FindingError, type FindingStatus, type TrackedFinding } from "../findings.ts";
-import { audit, need, type Ctx } from "./ctx.ts";
+import { audit, need, sees, assetScope, type Ctx } from "./ctx.ts";
 
 export async function findingRoutes(ctx: Ctx): Promise<boolean> {
   const { req, res, path, method, org, user, url, role } = ctx;
@@ -11,14 +12,16 @@ export async function findingRoutes(ctx: Ctx): Promise<boolean> {
 
   if (path === "/api/v1/findings" && method === "GET") {
     const q = url.searchParams;
-    json(res, 200, list(org.id, { status: q.get("status") ?? "active", severity: q.get("severity") ?? undefined, assetId: q.get("asset") ?? undefined, assigneeId: q.get("assignee") === "me" ? user.id : q.get("assignee") ?? undefined, q: q.get("q") ?? undefined, limit: Number(q.get("limit")) || 50, offset: Number(q.get("offset")) || 0 }));
+    json(res, 200, list(org.id, { status: q.get("status") ?? "active", severity: q.get("severity") ?? undefined, assetId: q.get("asset") ?? undefined, assigneeId: q.get("assignee") === "me" ? user.id : q.get("assignee") ?? undefined, q: q.get("q") ?? undefined, limit: Number(q.get("limit")) || 50, offset: Number(q.get("offset")) || 0, assetIds: assetScope(ctx) }));
     return true;
   }
-  if (path === "/api/v1/findings/metrics" && method === "GET") { json(res, 200, metrics(org.id)); return true; }
+  if (path === "/api/v1/findings/metrics" && method === "GET") { json(res, 200, metrics(org.id, Date.now(), assetScope(ctx))); return true; }
 
   const m = path.match(/^\/api\/v1\/findings\/([0-9a-f-]{36})(\/comments)?$/);
   if (!m) return false;
   const id = m[1];
+  const seen = get(org.id, id);
+  if (!seen || !sees(ctx, seen.assetId)) { json(res, 404, { error: "Not found." }); return true; }
   try {
     if (!m[2] && method === "GET") {
       const f = get(org.id, id);
@@ -43,6 +46,8 @@ export async function findingRoutes(ctx: Ctx): Promise<boolean> {
       if (body.assigneeId !== undefined) {
         const to = body.assigneeId ? String(body.assigneeId) : null;
         if (to && !store.role(org.id, to)) { json(res, 400, { error: "That person is not a member of this organisation." }); return true; }
+        const theirs = to ? scopeFor(org.id, to, store.role(org.id, to)!) : null;
+        if (theirs && !theirs.assets.has(seen.assetId)) { json(res, 400, { error: "That person is limited to departments that do not include this asset." }); return true; }
         const who = to ? store.user(to)! : null;
         const moved = assign(org.id, id, who ? { id: who.id, email: who.email } : null, me);
         audit(ctx, "finding.assigned", moved.title, { finding: id, to: who?.email ?? null });

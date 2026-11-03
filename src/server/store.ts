@@ -81,6 +81,8 @@ export interface Asset {
   verifyRequest?: { note: string; contact: string; at: string; status: "pending" | "approved" | "declined"; reason?: string; reviewedBy?: string; reviewedAt?: string };
   /** Monitored: re-scanned automatically on a schedule. */
   monitor: boolean;
+  /** The department it belongs to, if any. Members limited to departments see only their departments' assets. */
+  departmentId?: string | null;
   createdAt: string;
   lastScanAt: string | null;
   shield: Shield;
@@ -300,28 +302,31 @@ export const store = {
     db.prepare("INSERT INTO memberships (org_id, user_id, role, created_at) VALUES (?, ?, ?, ?) ON CONFLICT(org_id, user_id) DO UPDATE SET role = excluded.role").run(orgId, userId, role, now());
   },
   setRole(orgId: string, userId: string, role: Role): void {
-    db.prepare("UPDATE memberships SET role = ? WHERE org_id = ? AND user_id = ?").run(role, orgId, userId);
+    // Owners and admins always see the whole organisation.
+    db.prepare("UPDATE memberships SET role = ?, scoped = CASE WHEN ? IN ('owner','admin') THEN 0 ELSE scoped END WHERE org_id = ? AND user_id = ?").run(role, role, orgId, userId);
+    if (role !== "owner" && role !== "admin" && role !== "security") db.prepare("UPDATE department_members SET lead = 0 WHERE org_id = ? AND user_id = ?").run(orgId, userId);
   },
   removeMember(orgId: string, userId: string): void {
+    db.prepare("DELETE FROM department_members WHERE org_id = ? AND user_id = ?").run(orgId, userId);
     db.prepare("DELETE FROM memberships WHERE org_id = ? AND user_id = ?").run(orgId, userId);
   },
-  createInvite(orgId: string, email: string, role: Role, invitedBy: string): { id: string } {
+  createInvite(orgId: string, email: string, role: Role, invitedBy: string, departmentId: string | null = null): { id: string } {
     const id = randomUUID();
-    db.prepare("INSERT INTO invites (id, org_id, email, role, invited_by, created_at) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(org_id, email) DO UPDATE SET role = excluded.role, invited_by = excluded.invited_by, created_at = excluded.created_at")
-      .run(id, orgId, email.trim().toLowerCase(), role, invitedBy, now());
+    db.prepare("INSERT INTO invites (id, org_id, email, role, invited_by, created_at, department_id) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(org_id, email) DO UPDATE SET role = excluded.role, invited_by = excluded.invited_by, created_at = excluded.created_at, department_id = excluded.department_id")
+      .run(id, orgId, email.trim().toLowerCase(), role, invitedBy, now(), departmentId);
     return { id: (db.prepare("SELECT id FROM invites WHERE org_id = ? AND email = ?").get(orgId, email.trim().toLowerCase()) as { id: string }).id };
   },
-  invites(orgId: string): { id: string; email: string; role: Role; createdAt: string }[] {
-    return (db.prepare("SELECT id, email, role, created_at FROM invites WHERE org_id = ? ORDER BY created_at DESC").all(orgId) as any[]).map((r) => ({ id: r.id, email: r.email, role: r.role, createdAt: r.created_at }));
+  invites(orgId: string): { id: string; email: string; role: Role; createdAt: string; departmentId: string | null }[] {
+    return (db.prepare("SELECT id, email, role, created_at, department_id FROM invites WHERE org_id = ? ORDER BY created_at DESC").all(orgId) as any[]).map((r) => ({ id: r.id, email: r.email, role: r.role, createdAt: r.created_at, departmentId: r.department_id }));
   },
   /** Invitations waiting for this email, with the organisation's name. */
   invitesForEmail(email: string): { id: string; orgId: string; orgName: string; role: Role; createdAt: string }[] {
     return (db.prepare("SELECT i.id, i.org_id, o.name, i.role, i.created_at FROM invites i JOIN orgs o ON o.id = i.org_id WHERE i.email = ? ORDER BY i.created_at DESC").all(email.trim().toLowerCase()) as any[])
       .map((r) => ({ id: r.id, orgId: r.org_id, orgName: r.name, role: r.role, createdAt: r.created_at }));
   },
-  invite(id: string): { id: string; orgId: string; email: string; role: Role } | undefined {
-    const r = db.prepare("SELECT id, org_id, email, role FROM invites WHERE id = ?").get(id) as any;
-    return r ? { id: r.id, orgId: r.org_id, email: r.email, role: r.role } : undefined;
+  invite(id: string): { id: string; orgId: string; email: string; role: Role; departmentId: string | null } | undefined {
+    const r = db.prepare("SELECT id, org_id, email, role, department_id FROM invites WHERE id = ?").get(id) as any;
+    return r ? { id: r.id, orgId: r.org_id, email: r.email, role: r.role, departmentId: r.department_id } : undefined;
   },
   deleteInvite(id: string): void {
     db.prepare("DELETE FROM invites WHERE id = ?").run(id);

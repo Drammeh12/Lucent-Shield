@@ -43,6 +43,7 @@
     db: `<ellipse cx="11" cy="5" rx="7" ry="2.6"/><path d="M4 5v12c0 1.4 3.1 2.6 7 2.6s7-1.2 7-2.6V5"/><path d="M4 11c0 1.4 3.1 2.6 7 2.6s7-1.2 7-2.6"/>`,
     server: `<rect x="3" y="4" width="16" height="6" rx="1.5"/><rect x="3" y="12" width="16" height="6" rx="1.5"/><path d="M6.5 7h.01M6.5 15h.01"/>`,
     check: `<rect x="3" y="3" width="16" height="16" rx="3"/><path d="M7 11.5l3 3 5-6"/>`,
+    tree: `<rect x="8" y="2" width="6" height="5" rx="1"/><rect x="2" y="15" width="6" height="5" rx="1"/><rect x="14" y="15" width="6" height="5" rx="1"/><path d="M11 7v4M5 15v-4h12v4"/>`,
     key: `<circle cx="7.5" cy="14.5" r="4"/><path d="M10.5 11.5 19 3M15 7l3 3M17 5l2 2"/>`,
   };
   const ic = (n, w = 18) => `<svg width="${w}" height="${w}" viewBox="0 0 22 22" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">${ICON[n] || ""}</svg>`;
@@ -58,7 +59,7 @@
 
   let ASSETS = [], ALERTS = [], UNREAD = 0, TOTAL_SCANS = 0, VIEW = "dashboard", polling = null, SEQ = false, ADMIN = false, ME = null, EVENTS = [], FOCUS = null, SCAN_KIND = "web", SHOW_TOUR = false, SHIELDED = false, PLAN = null;
   // The organisation being worked in, the person's role there and what it allows.
-  let ORG = null, ROLE = null, PERMS = [], ORGS = [], INVITES = [];
+  let ORG = null, ROLE = null, PERMS = [], ORGS = [], INVITES = [], DEPTS = null;
   const can = (p) => PERMS.includes(p);
 
   // The target icon that flows through the padlock. Web assets show the site's
@@ -75,7 +76,9 @@
 
   // ---------- shell ----------
   function shell() {
-    const nav = [["dashboard", "home", "Dashboard"], ["assets", "assets", "Assets"], ["findings", "alert", "Findings"], ["incidents", "radar", "Incidents"], ["remediation", "server", "Remediation"], ["compliance", "check", "Compliance"], ["reports", "reports", "Activity"], ["org", "key", "Organisation"], ["ledger", "shield", "Trust Ledger"], ["integrations", "server", "Integrations"], ["settings", "gear", "Settings"]];
+    const nav = [["dashboard", "home", "Dashboard"], ["assets", "assets", "Assets"], ["findings", "alert", "Findings"], ["incidents", "radar", "Incidents"], ["remediation", "server", "Remediation"], ["compliance", "check", "Compliance"], ["reports", "reports", "Activity"], ["org", "key", "Organisation"], ["departments", "tree", "Departments"], ["ledger", "shield", "Trust Ledger"], ["integrations", "server", "Integrations"], ["settings", "gear", "Settings"]];
+    // People limited to their departments do not get the organisation-wide pages.
+    if (DEPTS?.limited) for (const v of ["ledger", "compliance", "integrations"]) nav.splice(nav.findIndex((n) => n[0] === v), 1);
     if (ADMIN) nav.push(["admin", "key", "Admin"]);
     root.innerHTML = `<div class="app">
       <aside class="side">
@@ -201,6 +204,7 @@
     else if (VIEW === "incidents") W.incidentsView(el, ctxNow());
     else if (VIEW === "remediation") W.healerView(el, ctxNow());
     else if (VIEW === "compliance") W.complianceView(el, ctxNow());
+    else if (VIEW === "departments") W.departmentsView(el, ctxNow());
     if (VIEW === "dashboard") wireDashboard();
     // Invitations, and a clear note when this role cannot change anything.
     const notes = W.invitesBanner(INVITES) + (ORG && !can("assets.write") ? `<div class="pnl note-pnl">${ic("key", 16)}<div>You have <b>${esc(ROLE)}</b> access to <b>${esc(ORG.name)}</b>: you can look, but not scan or change anything.</div></div>` : "");
@@ -426,7 +430,8 @@
     if (!auth) return;
     const name = kind === "repo" ? target.replace(/\.git$/, "").split("/").filter(Boolean).slice(-1)[0] : kind === "web" ? hostOf(target) : target.split(/[\\/]/).pop();
     let asset;
-    try { asset = (await api("/api/assets", { method: "POST", body: { name, kind, target, authorized: true } })).asset; }
+    // Someone limited to departments puts new assets in their first department.
+    try { asset = (await api("/api/assets", { method: "POST", body: { name, kind, target, authorized: true, departmentId: DEPTS?.limited ? DEPTS.member[0]?.id ?? null : null } })).asset; }
     catch (ex) { return quickErr(ex.message); }
     await refresh();
     FOCUS = asset.id;
@@ -656,11 +661,12 @@
 
   // ---------- assets view ----------
   function assetsView() {
-    return `<form class="add" id="addForm">
+    return `<form class="add${DEPTS?.forAssets?.length ? " with-dept" : ""}" id="addForm">
         <div class="field"><label>Name</label><input name="name" placeholder="My website" required maxlength="100"></div>
         <div class="field"><label>Kind</label><select name="kind">
           <option value="repo">Code repo (white box)</option><option value="web">Website (black box)</option>${ADMIN ? `<option value="artifact">Artifact (forensics)</option>` : ""}
         </select></div>
+        ${DEPTS?.forAssets?.length ? `<div class="field"><label>Department</label><select name="department">${DEPTS.limited ? "" : `<option value="">None</option>`}${DEPTS.forAssets.map((x) => `<option value="${esc(x.id)}" ${DEPTS.member[0]?.id === x.id ? "selected" : ""}>${esc(x.name)}</option>`).join("")}</select></div>` : ""}
         <div class="field"><label>Target</label><input name="target" placeholder="${ADMIN ? "https://github.com/you/repo  ·  /path/on/server  ·  https://yoursite.com" : "https://github.com/you/repo  ·  https://yoursite.com"}" required maxlength="2000"></div>
         <button class="btn" type="submit">Add & scan</button>
         <div class="err" id="addErr"></div>
@@ -698,7 +704,7 @@
       const auth = await authorizeScan(kind, target);
       if (!auth) return;
       try {
-        const { asset } = await api("/api/assets", { method: "POST", body: { name, kind, target, authorized: true } });
+        const { asset } = await api("/api/assets", { method: "POST", body: { name, kind, target, authorized: true, departmentId: form.department?.value || null } });
         form.reset(); await refresh(); renderView(); scanAsset(asset.id, { preauth: true, auth });
       } catch (ex) { err.textContent = ex.message; }
     };
@@ -912,7 +918,7 @@
     if (!ME?.twoStep) warnings.push("Your admin account has no two-step login. Turn it on in Settings: it is the strongest protection against a stolen password.");
     if (!st.signupsOpen) warnings.push("New sign-ups are closed (LUCENT_SIGNUPS=closed). Only existing accounts can log in.");
     if (!st.httpsCookies) warnings.push("The login cookie is not marked Secure. Set TRUST_PROXY=1 when serving over HTTPS.");
-    if (st.internalTargetsAllowed) warnings.push("Internal network targets are allowed (LUCENT_ALLOW_INTERNAL=1). Turn this off in production.");
+    if (st.internalTargetsAllowed && !st.sovereign) warnings.push("Internal network targets are allowed (LUCENT_ALLOW_INTERNAL=1). Only an installation on your own network that assesses your internal systems should do this.");
     if (d.ledger && !d.ledger.ok) warnings.push(`The Trust Ledger failed its integrity check: ${d.ledger.problem} Keep your exported copies and investigate.`);
     if (d.bashcloud?.state === "error") warnings.push(`Bash Cloud link not working: ${d.bashcloud.lastError}`);
     if (!st.ledgerKeyFromEnv) warnings.push("The Trust Ledger signing key is a file in the data directory. For stronger protection, set LUCENT_LEDGER_KEY as a secret variable instead.");
@@ -986,8 +992,14 @@
           <div class="kv"><span class="k">Private GitHub access</span>${yes(st.githubToken)}</div>
           <div class="kv"><span class="k">Slack or Discord alerts</span>${yes(st.alertWebhook)}</div>
           <div class="kv"><span class="k">Internal targets allowed</span>${yes(st.internalTargetsAllowed, false)}</div>
+          <div class="kv"><span class="k">Sovereign mode (no outside calls)</span><span class="tag ${st.sovereign ? "secure" : "new"}">${st.sovereign ? "On" : "Off"}</span></div>
         </div>
-      </div>`;
+      </div>
+      <div class="pnl adm-block"><div class="ph"><h3>${ic("globe", 16)} Where this installation connects</h3></div>
+        <div class="adm-table"><table><thead><tr><th>What</th><th>Destination</th><th>Why</th><th>State</th></tr></thead><tbody>
+        ${sys.outbound.map((o) => `<tr><td><b>${esc(o.name)}</b></td><td>${esc(o.destination)}${o.state === "on" && o.outside ? ` <span class="tag at_risk">Outside service</span>` : ""}</td><td>${esc(o.purpose)}</td><td><span class="tag ${o.state === "on" ? "secure" : "new"}">${o.state === "on" ? "On" : "Off"}</span></td></tr>`).join("")}
+        </tbody></table></div>
+        <p class="adm-note">Lucent Shield sends no usage data anywhere. ${st.sovereign ? "Sovereign mode is on: site icons are off, and dependency advisories are checked only against an internal mirror if one is set." : "Set LUCENT_SOVEREIGN=1 to switch off the calls Lucent Shield makes on its own (site icons, and the public advisory database unless LUCENT_OSV_URL points at your own mirror)."}</p></div>`;
     el.querySelectorAll("[data-setplan]").forEach((b) => { b.onclick = async () => {
       const row = b.closest("tr");
       const plan = row.querySelector("[data-plan]").value, cycle = row.querySelector("[data-cycle]").value, periods = Number(row.querySelector("[data-periods]").value);
@@ -1187,7 +1199,7 @@
     polling = setInterval(poll, 20000);
   }
 
-  const ctxNow = () => ({ org: ORG, role: ROLE, perms: PERMS });
+  const ctxNow = () => ({ org: ORG, role: ROLE, perms: PERMS, depts: DEPTS });
   /** Reloads who is signed in and their organisation, then shows a page. */
   async function reloadAll(view) {
     if (view) VIEW = view;
@@ -1207,7 +1219,7 @@
       }
       const a = await api("/api/auth");
       ME = a.user; ADMIN = !!a.user?.admin; SHIELDED = !!a.shielded;
-      ORG = a.org || null; ROLE = a.role || null; PERMS = a.permissions || []; ORGS = a.orgs || []; INVITES = a.invites || [];
+      ORG = a.org || null; ROLE = a.role || null; PERMS = a.permissions || []; ORGS = a.orgs || []; INVITES = a.invites || []; DEPTS = a.departments || null;
       if (!ADMIN && VIEW === "admin") VIEW = "dashboard";
       if (!a.authed) loginView(a.signups, a.link ? "login" : "login", a.link);
       else if (a.twoStepRequired && !a.user.twoStep) setupTwoStepView();

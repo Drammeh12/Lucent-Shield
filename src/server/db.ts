@@ -170,6 +170,25 @@ const MIGRATIONS: string[] = [
      at TEXT NOT NULL, framework TEXT NOT NULL, summary TEXT NOT NULL
    );
    CREATE INDEX compliance_snapshots_org ON compliance_snapshots(org_id, framework, at);`,
+
+  // 8: departments inside an organisation, their members and leads; members
+  // limited to their departments; invitations into a department.
+  `CREATE TABLE departments (
+     id TEXT PRIMARY KEY, org_id TEXT NOT NULL REFERENCES orgs(id) ON DELETE CASCADE,
+     parent_id TEXT REFERENCES departments(id) ON DELETE RESTRICT,
+     name TEXT NOT NULL, created_at TEXT NOT NULL
+   );
+   CREATE INDEX departments_org ON departments(org_id, parent_id);
+   CREATE TABLE department_members (
+     department_id TEXT NOT NULL REFERENCES departments(id) ON DELETE CASCADE,
+     org_id TEXT NOT NULL REFERENCES orgs(id) ON DELETE CASCADE,
+     user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+     lead INTEGER NOT NULL DEFAULT 0, added_at TEXT NOT NULL,
+     PRIMARY KEY (department_id, user_id)
+   );
+   CREATE INDEX department_members_user ON department_members(org_id, user_id);
+   ALTER TABLE memberships ADD COLUMN scoped INTEGER NOT NULL DEFAULT 0;
+   ALTER TABLE invites ADD COLUMN department_id TEXT;`,
 ];
 
 function migrate(): void {

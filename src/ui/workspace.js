@@ -26,9 +26,10 @@ window.LucentWorkspace = function (h) {
         <div class="pg-act">${ctx.perms.includes("org.manage") ? `<button class="ghost small" id="orgRename" type="button">Rename</button>` : ""}<button class="btn small" id="orgNew" type="button">New organisation</button></div></div>
       ${personal ? `<div class="pnl note-pnl">${ic("key", 16)}<div><b>Working with a team?</b> Create an organisation, invite people and give each a role. The server checks the role on every action, and every change is recorded in the Trust Ledger.</div></div>` : ""}
       <div class="pnl adm-block"><div class="ph"><h3>${ic("key", 16)} Members</h3></div>
-        <div class="adm-table"><table><thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Two-step</th><th>Since</th><th></th></tr></thead><tbody>
+        <div class="adm-table"><table><thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Access</th><th>Two-step</th><th>Since</th><th></th></tr></thead><tbody>
         ${d.members.map((m) => `<tr data-uid="${esc(m.userId)}"><td><b>${esc(m.name)}</b>${m.userId === d.you ? ` <span class="tag secure">You</span>` : ""}</td><td>${esc(m.email)}</td>
           <td>${manage && m.userId !== d.you && (m.role !== "owner" || ctx.role === "owner") ? `<select data-role>${d.assignable.map((r) => `<option value="${r}" ${r === m.role ? "selected" : ""}>${cap(r)}</option>`).join("")}</select>` : esc(cap(m.role))}</td>
+          <td>${accessCell(m, manage && m.userId !== d.you && m.role !== "owner" && m.role !== "admin")}</td>
           <td>${m.twoStep ? "On" : "Not yet"}</td><td>${new Date(m.since).toLocaleDateString()}</td>
           <td>${(manage && m.userId !== d.you && (m.role !== "owner" || ctx.role === "owner")) || (m.userId === d.you && !personal && !soleOwner) ? `<button class="ghost small" data-remove type="button">${m.userId === d.you ? "Leave" : "Remove"}</button>` : ""}</td></tr>`).join("")}
         </tbody></table></div></div>
@@ -38,7 +39,7 @@ window.LucentWorkspace = function (h) {
           <button class="btn small" type="submit">Invite</button></form>
         <div class="err" id="invErr" role="alert"></div>
         <p class="adm-note">They see the invitation the next time they log in with that email. ${Object.entries(ROLE_TEXT).filter(([r]) => d.assignable.includes(r)).map(([r, t]) => `<b>${cap(r)}</b>: ${esc(t)}.`).join(" ")}</p>
-        ${d.invites.length ? `<div class="adm-table"><table><thead><tr><th>Waiting for</th><th>Role</th><th>Sent</th><th></th></tr></thead><tbody>${d.invites.map((i) => `<tr data-inv="${esc(i.id)}"><td>${esc(i.email)}</td><td>${esc(cap(i.role))}</td><td>${timeAgo(i.createdAt)}</td><td><button class="ghost small" data-cancel type="button">Cancel</button></td></tr>`).join("")}</tbody></table></div>` : ""}
+        ${d.invites.length ? `<div class="adm-table"><table><thead><tr><th>Waiting for</th><th>Role</th><th>Sent</th><th></th></tr></thead><tbody>${d.invites.map((i) => `<tr data-inv="${esc(i.id)}"><td>${esc(i.email)}${i.departmentName ? `<div class="sub">into ${esc(i.departmentName)} only</div>` : ""}</td><td>${esc(cap(i.role))}</td><td>${timeAgo(i.createdAt)}</td><td><button class="ghost small" data-cancel type="button">Cancel</button></td></tr>`).join("")}</tbody></table></div>` : ""}
       </div>` : ""}
       ${ctx.perms.includes("org.delete") && !personal ? `<div class="set danger"><div class="ts-head"><div><h3>Delete this organisation</h3><p>Deletes its assets, results, alerts and memberships. The Trust Ledger keeps its record of what happened.</p></div></div><button class="btn danger-btn" id="orgDel" type="button">Delete organisation</button></div>` : ""}`;
 
@@ -57,6 +58,12 @@ window.LucentWorkspace = function (h) {
     el.querySelectorAll("[data-role]").forEach((s) => { s.onchange = async () => {
       const uid = s.closest("tr").dataset.uid;
       try { await api(`/api/orgs/current/members/${uid}`, { method: "PATCH", body: { role: s.value } }); } catch (ex) { alert(ex.message); }
+      reload();
+    }; });
+    el.querySelectorAll("[data-scope]").forEach((b) => { b.onclick = async () => {
+      const uid = b.closest("tr").dataset.uid, on = b.dataset.scope === "on";
+      if (on && !confirm("Limit this person to their departments? They will see only the assets of the departments they belong to.")) return;
+      try { await api(`/api/orgs/current/members/${uid}`, { method: "PATCH", body: { scoped: on } }); } catch (ex) { alert(ex.message); }
       reload();
     }; });
     el.querySelectorAll("[data-remove]").forEach((b) => { b.onclick = async () => {
@@ -81,6 +88,13 @@ window.LucentWorkspace = function (h) {
       if (!ok) return;
       try { await api("/api/orgs/current", { method: "DELETE", body: { confirm: h.lastInput() } }); h.reloadAll("dashboard"); } catch (ex) { alert(ex.message); }
     };
+  }
+
+  /** Whole organisation, or limited to departments; owners and admins can switch it. */
+  function accessCell(m, canSwitch) {
+    const deps = m.departments.map((x) => `${esc(x.name)}${x.lead ? " (lead)" : ""}`).join(", ");
+    const text = m.scoped ? `<b>Only ${deps || "no department yet"}</b>` : `Whole organisation${deps ? `<div class="sub">${deps}</div>` : ""}`;
+    return text + (canSwitch ? `<div><button class="linkbtn" data-scope="${m.scoped ? "off" : "on"}" type="button">${m.scoped ? "Give whole access" : "Limit to departments"}</button></div>` : "");
   }
 
   /** Invitations waiting for the signed-in person. */
@@ -108,6 +122,7 @@ window.LucentWorkspace = function (h) {
     "org.created": "Organisation created", "org.renamed": "Organisation renamed", "org.deleted": "Organisation deleted",
     "member.invited": "Member invited", "member.joined": "Member joined", "member.removed": "Member removed", "member.left": "Member left", "member.role-changed": "Role changed", "member.invite-cancelled": "Invitation cancelled", "member.invite-declined": "Invitation declined",
     "plan.changed": "Plan changed", "ledger.verified": "Ledger checked", "ledger.exported": "Ledger exported", "ledger.started": "Ledger started", "data.imported": "Data moved into the database",
+    "department.created": "Department created", "department.renamed": "Department renamed", "department.deleted": "Department deleted", "department.member-added": "Added to a department", "department.member-removed": "Removed from a department", "department.lead-named": "Department lead named", "asset.department-changed": "Asset moved to a department", "member.limited-to-departments": "Member limited to departments", "member.limit-lifted": "Member given whole access",
     "compliance.exported": "Compliance evidence exported", "compliance.attested": "Compliance statement made", "compliance.not_applicable": "Control marked not applicable", "compliance.withdrawn": "Compliance statement withdrawn",
     "remediation.proposed": "Repair proposed", "remediation.approved": "Repair approved", "remediation.succeeded": "Repair done", "remediation.failed": "Repair failed", "remediation.rejected": "Repair rejected", "remediation.cancelled": "Repair cancelled", "remediation.blocked": "Repair blocked",
     "automation.org-off": "Repairs stopped (emergency switch)", "automation.org-on": "Repairs allowed again", "automation.policy-changed": "Repair policy changed", "automation.global-off": "All repairs stopped by the platform admin", "automation.global-on": "Repairs allowed again by the platform admin",
@@ -502,6 +517,76 @@ window.LucentWorkspace = function (h) {
     const un = d.querySelector("#rUndo"); if (un) un.onclick = () => act("undo");
   }
 
+  /* ---------------- Departments ---------------- */
+  async function departmentsView(el, ctx) {
+    el.innerHTML = `<div class="empty">Loading…</div>`;
+    let d;
+    try { d = await api("/api/v1/departments"); } catch (ex) { el.innerHTML = `<div class="empty">${esc(ex.message)}</div>`; return; }
+    const boss = d.canManage, leadIn = new Set(d.you.lead);
+    // Tree order: each department followed by the ones inside it.
+    const ordered = [];
+    const walk = (pid) => d.departments.filter((x) => x.parentId === pid || (pid === null && !d.departments.some((y) => y.id === x.parentId))).forEach((x) => { if (!ordered.includes(x)) { ordered.push(x); walk(x.id); } });
+    walk(null);
+    const parents = ordered.filter((x) => (boss || leadIn.has(x.id)) && x.depth < d.limits.depth - 1);
+    const sevs = (f) => ["critical", "high"].filter((k) => f[k]).map((k) => `<span class="sev ${k}">${f[k]} ${k}</span>`).join(" ") || `<span class="faint">None serious</span>`;
+    el.innerHTML = `
+      <div class="pg-head"><div><h2>Departments</h2><p class="muted">Divide ${esc(ctx.org.name)} into departments and give each its own lead. A lead adds people, invites new ones and moves assets within their departments without being an admin. Anyone you limit to their departments sees only those assets, with their findings, incidents and repairs.</p></div></div>
+      ${d.you.scoped ? `<div class="pnl note-pnl">${ic("key", 16)}<div>You are limited to your departments. Organisation-wide pages (Trust Ledger, compliance, integrations) are for people with access to the whole organisation.</div></div>` : ""}
+      ${ctx.org.kind === "personal" ? `<div class="pnl note-pnl">${ic("key", 16)}<div>Departments are for team organisations. Create one on the Organisation page.</div></div>` : boss || parents.length ? `<form id="dForm" class="pnl dform"><b>New department</b>
+          <input name="name" maxlength="60" placeholder="Retail banking" aria-label="Name" required>
+          <select name="parent" aria-label="Inside">${boss ? `<option value="">At the top</option>` : ""}${parents.map((x) => `<option value="${esc(x.id)}">Inside ${esc(x.name)}</option>`).join("")}</select>
+          <button class="btn small" type="submit">Create</button><div class="err" id="dErr" role="alert"></div></form>` : ""}
+      <div class="pnl adm-block"><div class="adm-table"><table><thead><tr><th>Department</th><th>Leads</th><th>People</th><th>Assets</th><th>Open findings</th><th>Active incidents</th></tr></thead><tbody>
+        ${ordered.map((x) => `<tr class="click" data-did="${esc(x.id)}"><td><div class="dname" style="--depth:${x.depth}">${x.depth ? `<span class="dbranch" aria-hidden="true"></span>` : ""}<b>${esc(x.name)}</b>${leadIn.has(x.id) ? ` <span class="tag secure">You lead</span>` : ""}</div></td>
+          <td>${x.members.filter((m) => m.lead).map((m) => esc(m.name || m.email)).join(", ") || `<span class="faint">None</span>`}</td><td>${x.members.length}</td><td>${x.assets}</td><td>${sevs(x.openFindings)}</td><td>${x.activeIncidents}</td></tr>`).join("") || `<tr><td colspan="6">${boss ? "No departments yet. Create the first one above, for example Retail, Treasury or IT." : "You are not in any department yet. Ask an owner or admin."}</td></tr>`}
+      </tbody></table></div><p class="adm-note">Counts include the departments inside each one.</p></div>
+      ${boss && d.unassigned.length ? `<div class="pnl adm-block"><div class="ph"><h3>${ic("assets", 16)} Assets in no department</h3></div>
+        <div class="adm-table"><table><tbody>${d.unassigned.map((a) => `<tr data-aid="${esc(a.id)}"><td><b>${esc(a.name)}</b></td><td><select data-move aria-label="Department"><option value="">No department</option>${ordered.map((x) => `<option value="${esc(x.id)}">${"· ".repeat(x.depth)}${esc(x.name)}</option>`).join("")}</select></td></tr>`).join("")}</tbody></table></div>
+        <p class="adm-note">Members limited to departments do not see these.</p></div>` : ""}`;
+    const reload = () => departmentsView(el, ctx);
+    const f = el.querySelector("#dForm");
+    if (f) f.onsubmit = async (e) => {
+      e.preventDefault();
+      try { await api("/api/v1/departments", { method: "POST", body: { name: f.name.value, parentId: f.parent.value || null } }); reload(); }
+      catch (ex) { el.querySelector("#dErr").textContent = ex.message; }
+    };
+    el.querySelectorAll("[data-move]").forEach((sel) => { sel.onchange = async () => {
+      try { await api("/api/v1/departments/assign", { method: "POST", body: { assetId: sel.closest("tr").dataset.aid, departmentId: sel.value || null } }); } catch (ex) { alert(ex.message); }
+      reload();
+    }; });
+    el.querySelectorAll("[data-did]").forEach((r) => { r.onclick = () => openDepartment(d, ordered, d.departments.find((x) => x.id === r.dataset.did), reload); });
+  }
+
+  function openDepartment(d, ordered, x, onChange) {
+    const boss = d.canManage, leads = new Set(d.you.lead), below = new Set(d.you.leadBelow);
+    const runs = boss || leads.has(x.id), above = boss || below.has(x.id);
+    const others = d.members.filter((m) => !x.members.some((y) => y.userId === m.userId));
+    const targets = ordered.filter((y) => y.id !== x.id && (boss || leads.has(y.id)));
+    const dr = h.drawer(`<h2>${esc(x.name)}</h2>
+      <div class="sub">${x.parentId ? `Inside ${esc(d.departments.find((y) => y.id === x.parentId)?.name || "another department")}` : "Top level"} · ${x.assets} assets including the departments inside it</div>
+      <h3 class="fh3">People</h3>
+      <ul class="dpeople">${x.members.map((m) => `<li data-uid="${esc(m.userId)}"><div><b>${esc(m.name || m.email)}</b> <span class="faint small">${esc(m.email)} · ${esc(cap(m.role))}${m.scoped ? " · limited to departments" : ""}</span></div>
+        <div>${m.lead ? `<span class="tag secure">Lead</span>` : ""}${above && !m.lead && ["owner", "admin", "security"].includes(m.role) ? `<button class="linkbtn" data-lead type="button">Make lead</button>` : ""}${(runs && (!m.lead || above)) ? `<button class="linkbtn" data-out type="button">Remove</button>` : ""}</div></li>`).join("") || `<li class="faint">Nobody yet.</li>`}</ul>
+      ${runs && others.length ? `<div class="arow2"><select id="dAdd" aria-label="Member">${others.map((m) => `<option value="${esc(m.userId)}">${esc(m.name || m.email)} (${esc(cap(m.role))})</option>`).join("")}</select><button class="ghost small" id="dAddBtn" type="button">Add to ${esc(x.name)}</button></div>` : ""}
+      ${runs ? `<h3 class="fh3">Invite someone new into ${esc(x.name)}</h3>
+        <p class="faint small">They will see only this department and the ones inside it.</p>
+        <div class="arow2"><input id="dInvEmail" type="email" placeholder="name@company.com" aria-label="Email"><select id="dInvRole" aria-label="Role"><option value="viewer">Viewer</option><option value="auditor">Auditor</option><option value="security">Security</option></select><button class="ghost small" id="dInvBtn" type="button">Invite</button></div>` : ""}
+      <h3 class="fh3">Assets here</h3>
+      <ul class="dpeople">${x.directAssets.map((a) => `<li data-aid="${esc(a.id)}"><div><b>${esc(a.name)}</b></div>${runs && targets.length ? `<select data-mv aria-label="Move to"><option value="">Move to…</option>${targets.map((y) => `<option value="${esc(y.id)}">${"· ".repeat(y.depth)}${esc(y.name)}</option>`).join("")}${boss ? `<option value="__none">No department</option>` : ""}</select>` : ""}</li>`).join("") || `<li class="faint">No assets directly in this department.</li>`}</ul>
+      ${above ? `<div class="arow2"><button class="ghost small" id="dRename" type="button">Rename</button>${boss ? `<button class="ghost small danger-text" id="dDelete" type="button">Delete department</button>` : ""}</div>` : ""}
+      <div class="err" id="dErr2" role="alert"></div>`);
+    const err = dr.querySelector("#dErr2");
+    const go = async (fn) => { try { const r = await fn(); dr.close(); onChange(); if (r?.note) setTimeout(() => alert(r.note), 50); } catch (ex) { err.textContent = ex.message; } };
+    const on = (sel, fn) => { const b = dr.querySelector(sel); if (b) b.onclick = fn; };
+    on("#dAddBtn", () => go(() => api(`/api/v1/departments/${x.id}/members`, { method: "POST", body: { userId: dr.querySelector("#dAdd").value } })));
+    on("#dInvBtn", () => go(() => api(`/api/v1/departments/${x.id}/invites`, { method: "POST", body: { email: dr.querySelector("#dInvEmail").value.trim(), role: dr.querySelector("#dInvRole").value } })));
+    on("#dRename", () => { const n = prompt("New name", x.name); if (n) go(() => api(`/api/v1/departments/${x.id}`, { method: "PATCH", body: { name: n } })); });
+    on("#dDelete", () => { if (confirm(`Delete ${x.name}? Its assets move to ${x.parentId ? "the department above" : "no department"}.`)) go(() => api(`/api/v1/departments/${x.id}`, { method: "DELETE" })); });
+    dr.querySelectorAll("[data-lead]").forEach((b) => { b.onclick = () => go(() => api(`/api/v1/departments/${x.id}/members`, { method: "POST", body: { userId: b.closest("li").dataset.uid, lead: true } })); });
+    dr.querySelectorAll("[data-out]").forEach((b) => { b.onclick = () => go(() => api(`/api/v1/departments/${x.id}/members/${b.closest("li").dataset.uid}`, { method: "DELETE" })); });
+    dr.querySelectorAll("[data-mv]").forEach((s) => { s.onchange = () => { if (s.value) go(() => api("/api/v1/departments/assign", { method: "POST", body: { assetId: s.closest("li").dataset.aid, departmentId: s.value === "__none" ? null : s.value } })); }; });
+  }
+
   /* ---------------- Compliance evidence ---------------- */
   const CSTAT = { met: "secure", partly: "at_risk", gap: "exposed", attestation_needed: "at_risk", not_applicable: "new" };
   const ESTAT = { pass: ["secure", "Pass"], partial: ["at_risk", "Partly"], fail: ["exposed", "Fail"], no_data: ["new", "No data"] };
@@ -557,5 +642,5 @@ window.LucentWorkspace = function (h) {
     on("#cNaW", () => send("DELETE", "not_applicable"));
   }
 
-  return { orgView, ledgerView, integrationsView, invitesBanner, wireInvites, sso, protectView, findingsView, openFinding, incidentsView, healerView, openRemediation, complianceView };
+  return { orgView, ledgerView, integrationsView, invitesBanner, wireInvites, sso, protectView, findingsView, openFinding, incidentsView, healerView, openRemediation, complianceView, departmentsView };
 };

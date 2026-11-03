@@ -4,6 +4,7 @@ import { assignable } from "../access.ts";
 import { json, readBody } from "../http.ts";
 import { entitlement, memberBlocked } from "../plans.ts";
 import { audit, need, type Ctx } from "./ctx.ts";
+import * as D from "../departments.ts";
 
 const EMAIL_RE = /^[^\s@]{1,64}@[^\s@]{1,190}\.[a-z]{2,24}$/i;
 const isRole = (r: unknown): r is Role => ROLES.includes(r as Role);
@@ -65,7 +66,9 @@ export async function orgRoutes(ctx: Ctx): Promise<boolean> {
 
   if (path === "/api/orgs/current/members" && method === "GET") {
     const canManage = role === "owner" || role === "admin";
-    json(res, 200, { members: store.members(org.id), invites: canManage ? store.invites(org.id) : [], assignable: assignable(role), kind: org.kind, you: user.id });
+    const depName = new Map(D.all(org.id).map((d) => [d.id, d.name]));
+    const members = store.members(org.id).map((m) => ({ ...m, scoped: D.isScoped(org.id, m.userId), departments: D.placesOf(org.id, m.userId).map((p) => ({ id: p.departmentId, name: depName.get(p.departmentId) ?? "", lead: p.lead })) }));
+    json(res, 200, { members, invites: canManage ? store.invites(org.id).map((i) => ({ ...i, departmentName: i.departmentId ? depName.get(i.departmentId) ?? null : null })) : [], assignable: assignable(role), kind: org.kind, you: user.id });
     return true;
   }
 
@@ -105,8 +108,11 @@ export async function orgRoutes(ctx: Ctx): Promise<boolean> {
     store.deleteInvite(i.id);
     if (answer[2] === "accept") {
       store.addMember(i.orgId, user.id, i.role);
+      // Invited into a department: they join it and see only it.
+      const dep = i.departmentId ? D.get(i.orgId, i.departmentId) : undefined;
+      if (dep) { D.addMember(i.orgId, dep.id, user.id, false); D.setScoped(i.orgId, user.id, true); }
       ctx.session.orgId = i.orgId;
-      audit({ ...ctx, role: i.role }, "member.joined", user.email, { role: i.role }, i.orgId);
+      audit({ ...ctx, role: i.role }, "member.joined", user.email, { role: i.role, department: dep?.name ?? null }, i.orgId);
     } else audit(ctx, "member.invite-declined", user.email, {}, i.orgId);
     json(res, 200, { ok: true, org: { id: target.id, name: target.name } });
     return true;
@@ -125,6 +131,13 @@ export async function orgRoutes(ctx: Ctx): Promise<boolean> {
       // Separation of duties: nobody changes their own role.
       if (targetId === user.id) { json(res, 400, { error: "Ask another owner or admin to change your role." }); return true; }
       const body = await readBody(req);
+      // Limiting someone to their departments, or lifting the limit.
+      if (body.scoped !== undefined && body.role === undefined) {
+        try { D.setScoped(org.id, targetId, !!body.scoped); } catch (e) { json(res, 400, { error: (e as Error).message }); return true; }
+        audit(ctx, body.scoped ? "member.limited-to-departments" : "member.limit-lifted", email, { departments: D.placesOf(org.id, targetId).length });
+        json(res, 200, { ok: true });
+        return true;
+      }
       const r = body.role;
       if (!isRole(r) || !assignable(role).includes(r)) { json(res, 400, { error: "You cannot give that role." }); return true; }
       if (targetRole === "owner" && role !== "owner") { json(res, 403, { error: "Only an owner can change another owner." }); return true; }

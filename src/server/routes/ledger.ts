@@ -1,12 +1,12 @@
 // The Trust Ledger, as an organisation's members see it.
 import { json } from "../http.ts";
 import { list, verify, exportLedger, checkpoint, ledgerCount } from "../ledger.ts";
-import { audit, need, type Ctx } from "./ctx.ts";
+import { audit, need, orgWide, type Ctx } from "./ctx.ts";
 
 export async function ledgerRoutes(ctx: Ctx): Promise<boolean> {
   const { res, path, method, org, url, admin } = ctx;
   if (!path.startsWith("/api/v1/ledger")) return false;
-  if (!need(ctx, "ledger.read")) return true;
+  if (!need(ctx, "ledger.read") || !orgWide(ctx)) return true;
   // The platform admin can look at the whole installation's ledger.
   const all = admin && url.searchParams.get("scope") === "all";
   const orgId = all ? undefined : org.id;

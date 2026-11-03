@@ -1,5 +1,6 @@
 // Signing up, logging in (password + authenticator code, or Bash Cloud single
 // sign-on), two-step login settings and deleting an account.
+import { departmentAccess } from "../departments.ts";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { createHash, timingSafeEqual } from "node:crypto";
 import { store, publicUser, type User } from "../store.ts";
@@ -84,7 +85,7 @@ export async function publicRoutes(req: IncomingMessage, res: ServerResponse, pa
     let orgInfo = null;
     if (s) {
       const a = activeOrg(s);
-      if (a) orgInfo = { org: { id: a.org.id, name: a.org.name, kind: a.org.kind }, role: a.role, permissions: permissionsOf(a.role), orgs: store.orgsFor(s.user.id).map((m) => ({ id: m.org.id, name: m.org.name, kind: m.org.kind, role: m.role })) };
+      if (a) orgInfo = { org: { id: a.org.id, name: a.org.name, kind: a.org.kind }, role: a.role, permissions: permissionsOf(a.role), departments: departmentAccess(a.org.id, s.user.id, a.role), orgs: store.orgsFor(s.user.id).map((m) => ({ id: m.org.id, name: m.org.name, kind: m.org.kind, role: m.role })) };
     }
     json(res, 200, { authed: !!s, user: s ? me(s.user) : null, signups: SIGNUPS_OPEN, twoStepRequired: REQUIRE_2FA, shielded, version: VERSION, ...(orgInfo ?? {}), pendingApp: s?.session.pendingApp ?? null, invites: s ? store.invitesForEmail(s.user.email) : [], link: link && !s ? { email: link.email } : null });
     return true;
@@ -109,7 +110,8 @@ export async function publicRoutes(req: IncomingMessage, res: ServerResponse, pa
       store.logLogin({ ip, email, event: "signup", ok: false });
       json(res, 403, { error: "This email cannot be used to create an account." }); return true;
     }
-    if (!adminSignup && !SIGNUPS_OPEN) { json(res, 403, { error: "New accounts are closed for now." }); return true; }
+    // Closed sign-ups still let in people an organisation has invited.
+    if (!adminSignup && !SIGNUPS_OPEN && !store.invitesForEmail(email).length) { json(res, 403, { error: "New accounts are closed. Ask your administrator for an invitation." }); return true; }
     if (!signupLimit(ip)) { json(res, 429, { error: "Too many new accounts from your network. Try again later." }); return true; }
     let created;
     try { created = store.createUser({ email, name, password }); }

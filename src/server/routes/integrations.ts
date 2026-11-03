@@ -10,7 +10,7 @@ import { scanOptionsFor } from "../access.ts";
 import { summary } from "../monitor.ts";
 import { runScan } from "../../engine.ts";
 import { signal } from "../detective.ts";
-import { audit, need, type Ctx } from "./ctx.ts";
+import { audit, need, orgWide, type Ctx } from "./ctx.ts";
 
 const eventLimit = limiter(600, 60_000);
 /** What Bash Cloud may send. Anything else is stored and ignored. */
@@ -108,7 +108,7 @@ export async function integrationRoutes(ctx: Ctx): Promise<boolean> {
   // Connects the app the person brought from Bash Cloud. Every step is real and
   // reported as it happened; nothing is shown as done that was not done.
   if (path === "/api/v1/integrations/bashcloud/integrate" && method === "POST") {
-    if (!need(ctx, "assets.write")) return true;
+    if (!need(ctx, "assets.write") || !orgWide(ctx)) return true;
     const app = session.pendingApp;
     if (!app) { json(res, 400, { error: "There is no Bash Cloud app waiting. Open Lucent Shield from your app in Bash Cloud." }); return true; }
     const steps: { key: string; label: string; ok: boolean; detail: string }[] = [];

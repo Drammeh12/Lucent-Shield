@@ -1,18 +1,20 @@
 // Incidents found by Detective, and how people handle them.
 import { json, readBody } from "../http.ts";
 import { list, get, update, metrics, IncidentError, CLASS_TEXT, type Classification, type IncidentStatus } from "../detective.ts";
-import { audit, need, type Ctx } from "./ctx.ts";
+import { audit, need, sees, assetScope, type Ctx } from "./ctx.ts";
 
 export async function incidentRoutes(ctx: Ctx): Promise<boolean> {
   const { req, res, path, method, org, user, url, role } = ctx;
   if (!path.startsWith("/api/v1/incidents")) return false;
   if (path === "/api/v1/incidents" && method === "GET") {
-    json(res, 200, list(org.id, { status: url.searchParams.get("status") ?? "active", limit: Number(url.searchParams.get("limit")) || 50, offset: Number(url.searchParams.get("offset")) || 0 }));
+    json(res, 200, list(org.id, { status: url.searchParams.get("status") ?? "active", limit: Number(url.searchParams.get("limit")) || 50, offset: Number(url.searchParams.get("offset")) || 0, assetIds: assetScope(ctx) }));
     return true;
   }
-  if (path === "/api/v1/incidents/metrics" && method === "GET") { json(res, 200, { ...metrics(org.id), classes: CLASS_TEXT }); return true; }
+  if (path === "/api/v1/incidents/metrics" && method === "GET") { json(res, 200, { ...metrics(org.id, Date.now(), assetScope(ctx)), classes: CLASS_TEXT }); return true; }
   const m = path.match(/^\/api\/v1\/incidents\/([0-9a-f-]{36})$/);
   if (!m) return false;
+  const seen = get(org.id, m[1]);
+  if (!seen || !sees(ctx, seen.assetId)) { json(res, 404, { error: "Not found." }); return true; }
   if (method === "GET") {
     const inc = get(org.id, m[1]);
     if (!inc) { json(res, 404, { error: "Not found." }); return true; }

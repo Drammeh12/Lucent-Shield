@@ -5,7 +5,7 @@ import { db } from "../db.ts";
 import { verify } from "../ledger.ts";
 import { can } from "../access.ts";
 import { evaluate, snapshot, history, state, withdraw, ComplianceError, FRAMEWORKS, DISCLAIMER, type Framework, type ControlResult } from "../compliance.ts";
-import { audit, need, type Ctx } from "./ctx.ts";
+import { audit, need, orgWide, type Ctx } from "./ctx.ts";
 
 const STATUS_TEXT: Record<string, string> = { met: "Evidence supports it", partly: "Partly supported", gap: "Gap", attestation_needed: "Needs a statement", not_applicable: "Not applicable" };
 
@@ -47,7 +47,7 @@ function markdown(orgName: string, fw: Framework, e: ReturnType<typeof evaluate>
 export async function complianceRoutes(ctx: Ctx): Promise<boolean> {
   const { req, res, path, method, org, user, url, role } = ctx;
   if (!path.startsWith("/api/v1/compliance")) return false;
-  if (!need(ctx, "view")) return true;
+  if (!need(ctx, "view") || !orgWide(ctx)) return true;
   const decide = role === "owner" || role === "admin";
 
   if (path === "/api/v1/compliance" && method === "GET") {

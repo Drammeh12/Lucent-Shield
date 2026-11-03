@@ -148,9 +148,10 @@ export function get(orgId: string, id: string): (Remediation & { timeline: { at:
   const timeline = (db.prepare("SELECT at, actor_email, kind, text FROM remediation_events WHERE remediation_id = ? ORDER BY id").all(id) as any[]).map((e) => ({ at: e.at, actorEmail: e.actor_email, kind: e.kind, text: e.text }));
   return { ...rowTo(row), timeline };
 }
-export function list(orgId: string, f: { status?: string; incidentId?: string; limit?: number } = {}): Remediation[] {
+export function list(orgId: string, f: { status?: string; incidentId?: string; limit?: number; assetIds?: string[] | null } = {}): Remediation[] {
   const where = ["r.org_id = ?"];
   const args: string[] = [orgId];
+  if (f.assetIds) { where.push("r.asset_id IN (SELECT value FROM json_each(?))"); args.push(JSON.stringify(f.assetIds)); }
   if (f.status === "active") where.push("r.status IN ('proposed','approved','executing')");
   else if (f.status && f.status !== "all") { where.push("r.status = ?"); args.push(f.status); }
   if (f.incidentId) { where.push("r.incident_id = ?"); args.push(f.incidentId); }

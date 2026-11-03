@@ -1,6 +1,19 @@
-# Implementation report: Lucent Shield 0.24 and Bash Cloud
+# Implementation report: Lucent Shield 0.25 and Bash Cloud
 
 Stage 1 of the Master Product Architecture directive: **foundation and the Bash Cloud link**, chosen by the founder from three options. Database: SQLite now, PostgreSQL-ready. Two-step login: stays compulsory for everyone.
+
+## Stage 6 (0.25): departments, delegated administration, own-server installations
+
+- **Departments**, nested up to four levels, with people, leads and assets. The Departments page shows each with its leads, people, assets, serious open findings and active incidents (including the departments inside it), and the assets in no department.
+- **Members limited to their departments** see only those assets and their findings, incidents, repairs, alerts and activity; anything else answers "not found". The Trust Ledger, compliance and the Bash Cloud integration are for people with access to the whole organisation. Owners and admins are never limited; making someone admin lifts the limit. Shown and switched on the Organisation page.
+- **Delegated administration**: a lead (security role or above) adds and removes people in their departments, invites new people straight into them (who arrive limited), creates departments inside, and moves assets between departments they lead. Leads name leads and rename only below themselves. Every change is in the Trust Ledger.
+- **Internal addresses refused, as the Trust Centre already said.** Until now only cloud-metadata (link-local) addresses were refused, although the Trust Centre and threat model said all private and internal addresses were. Websites and repositories on loopback, private networks, carrier-grade NAT, link-local and multicast addresses, and names under `.localhost`, `.local` and `.internal`, are now refused unless an installation on its own network sets `LUCENT_ALLOW_INTERNAL=1`. Cloud metadata is always refused.
+- **Sovereign mode** (`LUCENT_SOVEREIGN=1`): no site icons from Google, no public advisory database (an internal mirror can be set with `LUCENT_OSV_URL`; without one, each report says the check did not run). The Admin page lists every destination the installation can contact and whether it is on. Lucent Shield has no telemetry.
+- **Closed sign-ups admit invited people**, so an installation can be invitation-only.
+- **`docs/SOVEREIGN.md`**: installing without internet access on the server, settings, where it connects, advisories, keys, backups (command tested), upgrades, and what is not built yet.
+- **Phones**: pages with wide tables no longer scroll sideways; the tables scroll inside their panels.
+- Files: `src/server/departments.ts`, `routes/departments.ts`, `sovereign.ts`, migration 8, scoping in every asset, finding, incident and repair route, `isInternalIp`/`isBlockedHost` in `src/scanners/web.ts`, `departmentsView` in `src/ui/workspace.js`.
+- Tests: **94 of 94** (`test/departments.test.ts`: limits, delegation, escalation attempts, invitations, moving and deleting, isolation; `test/sovereign.test.ts`: every internal range, the allow switch, metadata always blocked, no advisory calls in sovereign mode, an invitation-only sovereign server). Detection benchmark unchanged: 104 of 104, no false alarms.
 
 ## Stage 5 (0.24): compliance evidence
 

@@ -14,9 +14,10 @@ import { scanWeb } from "./scanners/web.ts";
 import { scanArtifact } from "./scanners/forensics.ts";
 import { countBySeverity, type Finding, type ScanResult } from "./types.ts";
 
+import { isBlockedHost } from "./scanners/web.ts";
 const pexec = promisify(execFile);
 
-export const VERSION = "0.24.0";
+export const VERSION = "0.25.0";
 
 export type AssetKind = "repo" | "web" | "artifact";
 export type Shield = "secure" | "at_risk" | "exposed" | "scanning" | "new";
@@ -42,6 +43,9 @@ export function isGitUrl(t: string): boolean {
 
 /** Shallow-clone a repo to a throwaway dir. A token, when given, reaches private GitHub repos. */
 async function cloneRepo(url: string, token?: string): Promise<string> {
+  // The same internal-address rule as websites: no cloning from the server itself or a private network.
+  const host = /^https?:\/\/([^/:@]+)/i.exec(url.trim())?.[1] ?? /^git@([^:]+):/i.exec(url.trim())?.[1];
+  if (!host || (await isBlockedHost(host))) throw new Error("That repository address points inside a private network, which this installation does not reach.");
   const dir = mkdtempSync(join(tmpdir(), "lucent-"));
   let clone = url.trim().replace(/\/$/, "");
   if (token && /^https:\/\/github\.com\//i.test(clone)) {

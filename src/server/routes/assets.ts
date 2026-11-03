@@ -11,7 +11,9 @@ import { runScan, isGitUrl, VERSION, type AssetKind } from "../../engine.ts";
 import { classify } from "../../catalog.ts";
 import { toHtml, toMarkdown, toJson, type ReportContext } from "../../report.ts";
 import { sortFindings, type Finding, type ScanResult } from "../../types.ts";
-import { audit, need, type Ctx } from "./ctx.ts";
+import { audit, need, sees, type Ctx } from "./ctx.ts";
+import { db } from "../db.ts";
+import * as D from "../departments.ts";
 
 // Proof of domain ownership: the operator either serves a file with the token
 // at /.well-known/lucent-verify.txt, or publishes a DNS TXT record
@@ -68,13 +70,22 @@ const strip = ({ findings, verifyToken, ...a }: Asset) => a;
 export async function assetRoutes(ctx: Ctx): Promise<boolean> {
   const { req, res, path, method, user, org, admin } = ctx;
 
-  if (path === "/api/activity" && method === "GET") { json(res, 200, { events: store.events(org.id, 50) }); return true; }
-  if (path === "/api/alerts" && method === "GET") { json(res, 200, { alerts: store.listAlerts(org.id), unread: store.unreadAlerts(org.id) }); return true; }
-  if (path === "/api/alerts/read-all" && method === "POST") { store.markAlertsRead(org.id); json(res, 200, { ok: true }); return true; }
+  // Members limited to departments see only their departments' assets, alerts and activity.
+  const alerts = () => store.listAlerts(org.id).filter((a) => sees(ctx, a.assetId));
+  const unread = () => (ctx.scope ? alerts().filter((a) => !a.read).length : store.unreadAlerts(org.id));
+  if (path === "/api/activity" && method === "GET") { json(res, 200, { events: store.events(org.id, ctx.scope ? 300 : 50).filter((e) => sees(ctx, e.assetId)).slice(0, 50) }); return true; }
+  if (path === "/api/alerts" && method === "GET") { json(res, 200, { alerts: alerts(), unread: unread() }); return true; }
+  if (path === "/api/alerts/read-all" && method === "POST") {
+    if (ctx.scope) for (const a of alerts()) db.prepare("UPDATE alerts SET read = 1 WHERE id = ? AND org_id = ?").run(a.id, org.id);
+    else store.markAlertsRead(org.id);
+    json(res, 200, { ok: true });
+    return true;
+  }
 
   if (path === "/api/assets" && method === "GET") {
-    const list = store.list(org.id);
-    json(res, 200, { assets: list.map(strip), unread: store.unreadAlerts(org.id), totalScans: user.scans ?? 0, plan: planView(store.org(org.id)!, admin, list.filter((a) => a.monitor).length, store.members(org.id).length) });
+    const all = store.list(org.id);
+    const list = all.filter((a) => sees(ctx, a.id));
+    json(res, 200, { assets: list.map(strip), unread: unread(), totalScans: user.scans ?? 0, plan: planView(store.org(org.id)!, admin, all.filter((a) => a.monitor).length, store.members(org.id).length) });
     return true;
   }
 
@@ -89,7 +100,12 @@ export async function assetRoutes(ctx: Ctx): Promise<boolean> {
     // Folders and files on this server are the platform admin's only: anyone else could read the server itself.
     if (!admin && kind === "artifact") { json(res, 403, { error: "Forensic examination is not available on your account." }); return true; }
     if (!admin && kind === "repo" && !(isGitUrl(target) && /^https:\/\//i.test(target))) { json(res, 400, { error: "Enter the repository's web address, for example https://github.com/you/your-repo." }); return true; }
+    // A department: required for members limited to departments (one of theirs), optional for everyone else.
+    const departmentId = body.departmentId ? String(body.departmentId) : null;
+    if (departmentId && !D.get(org.id, departmentId)) { json(res, 400, { error: "That department was not found." }); return true; }
+    if (ctx.scope && !(departmentId && ctx.scope.departments.has(departmentId))) { json(res, 400, { error: "Choose one of your departments for this asset." }); return true; }
     const asset = store.add({ orgId: org.id, ownerId: user.id, name, kind, target, authorized: kind === "web" ? true : !!body.authorized });
+    if (departmentId) { store.updateAsset(asset.id, (a) => { a.departmentId = departmentId; }); asset.departmentId = departmentId; }
     store.addEvent({ orgId: org.id, assetId: asset.id, assetName: asset.name, type: "added", text: `Added ${asset.name}${kind === "web" ? ". Waiting for proof of ownership" : ""}` });
     audit(ctx, "asset.added", target, { asset: asset.id, kind });
     const { findings, ...rest } = asset;
@@ -102,7 +118,7 @@ export async function assetRoutes(ctx: Ctx): Promise<boolean> {
   const id = m[1];
   const asset = store.get(id);
   // Another organisation's asset looks exactly like one that does not exist.
-  if (!asset || asset.orgId !== org.id) { json(res, 404, { error: "Not found." }); return true; }
+  if (!asset || asset.orgId !== org.id || !sees(ctx, asset.id)) { json(res, 404, { error: "Not found." }); return true; }
   const sub = m[2];
 
   // For owners who cannot change files or DNS: ask a person at Lucent Shield to confirm.

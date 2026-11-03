@@ -3,7 +3,7 @@ import { store } from "../store.ts";
 import { json, readBody } from "../http.ts";
 import { ACTIONS, propose, approve, reject, undo, get, list, policyOf, setPolicy, globalOff, setGlobal, HealerError, type Action } from "../healer.ts";
 import { PUBLIC_KEY } from "../signing.ts";
-import { audit, need, type Ctx } from "./ctx.ts";
+import { audit, need, sees, assetScope, type Ctx } from "./ctx.ts";
 
 export async function healerRoutes(ctx: Ctx): Promise<boolean> {
   const { req, res, path, method, org, user, role, url, admin } = ctx;
@@ -33,12 +33,12 @@ export async function healerRoutes(ctx: Ctx): Promise<boolean> {
   }
 
   try {
-    if (path === "/api/v1/remediations" && method === "GET") { json(res, 200, { remediations: list(org.id, { status: url.searchParams.get("status") ?? "all", incidentId: url.searchParams.get("incident") ?? undefined }) }); return true; }
+    if (path === "/api/v1/remediations" && method === "GET") { json(res, 200, { remediations: list(org.id, { status: url.searchParams.get("status") ?? "all", incidentId: url.searchParams.get("incident") ?? undefined, assetIds: assetScope(ctx) }) }); return true; }
     if (path === "/api/v1/remediations" && method === "POST") {
       if (!need(ctx, "assets.write")) return true;
       const body = await readBody(req);
       const asset = store.get(String(body.assetId ?? ""));
-      if (!asset || asset.orgId !== org.id) { json(res, 404, { error: "Not found." }); return true; }
+      if (!asset || asset.orgId !== org.id || !sees(ctx, asset.id)) { json(res, 404, { error: "Not found." }); return true; }
       if (!((body.action as string) in ACTIONS)) { json(res, 400, { error: "Unknown action." }); return true; }
       const reason = String(body.reason ?? "").trim();
       if (reason.length < 5) { json(res, 400, { error: "Say why this repair is needed." }); return true; }
@@ -48,6 +48,8 @@ export async function healerRoutes(ctx: Ctx): Promise<boolean> {
     }
     const m = path.match(/^\/api\/v1\/remediations\/([0-9a-f-]{36})(?:\/(approve|reject|cancel|undo))?$/);
     if (!m) return false;
+    const seen = get(org.id, m[1]);
+    if (!seen || !sees(ctx, seen.assetId)) { json(res, 404, { error: "Not found." }); return true; }
     if (!m[2] && method === "GET") {
       const r = get(org.id, m[1]);
       if (!r) { json(res, 404, { error: "Not found." }); return true; }

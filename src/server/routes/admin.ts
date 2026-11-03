@@ -1,4 +1,5 @@
 // The platform admin's view of the whole installation (LUCENT_ADMIN_EMAIL only).
+import { SOVEREIGN, outbound } from "../sovereign.ts";
 import { store, publicUser } from "../store.ts";
 import { isAdminUser, ADMIN_EMAIL } from "../access.ts";
 import { json, readBody } from "../http.ts";
@@ -71,7 +72,10 @@ async function overview() {
         alertWebhook: !!process.env.LUCENT_ALERT_WEBHOOK,
         internalTargetsAllowed: process.env.LUCENT_ALLOW_INTERNAL === "1",
         ledgerKeyFromEnv: !!process.env.LUCENT_LEDGER_KEY,
+        signingKeyFromEnv: !!process.env.LUCENT_SIGNING_KEY,
+        sovereign: SOVEREIGN,
       },
+      outbound: outbound(),
     },
   };
 }

@@ -95,7 +95,7 @@ function rowTo(r: any): TrackedFinding {
 const SELECT = `SELECT f.*, json_extract(a.doc, '$.name') AS asset_name, u.email AS assignee_email, json_extract(f.doc, '$._acceptedReason') AS accepted_reason
   FROM findings f JOIN assets a ON a.id = f.asset_id LEFT JOIN users u ON u.id = f.assignee_id`;
 
-export interface ListFilter { status?: string; severity?: string; assetId?: string; assigneeId?: string; q?: string; limit?: number; offset?: number }
+export interface ListFilter { status?: string; severity?: string; assetId?: string; assigneeId?: string; q?: string; limit?: number; offset?: number; assetIds?: string[] | null }
 
 /** One organisation's findings, worst and oldest first. "active" means open or in progress. */
 export function list(orgId: string, f: ListFilter = {}): { findings: TrackedFinding[]; total: number } {
@@ -105,6 +105,8 @@ export function list(orgId: string, f: ListFilter = {}): { findings: TrackedFind
   else if (f.status && ["open", "in_progress", "accepted", "fixed"].includes(f.status)) { where.push("f.status = ?"); args.push(f.status); }
   if (f.severity && ["critical", "high", "medium", "low"].includes(f.severity)) { where.push("f.severity = ?"); args.push(f.severity); }
   if (f.assetId) { where.push("f.asset_id = ?"); args.push(f.assetId); }
+  // Members limited to departments: only their assets.
+  if (f.assetIds) { where.push("f.asset_id IN (SELECT value FROM json_each(?))"); args.push(JSON.stringify(f.assetIds)); }
   if (f.assigneeId === "none") where.push("f.assignee_id IS NULL");
   else if (f.assigneeId) { where.push("f.assignee_id = ?"); args.push(f.assigneeId); }
   if (f.q) { where.push("(json_extract(f.doc, '$.title') LIKE ? OR json_extract(f.doc, '$.location') LIKE ?)"); const like = `%${f.q.replace(/[%_]/g, "").slice(0, 100)}%`; args.push(like, like); }
@@ -157,25 +159,28 @@ export function comment(orgId: string, id: string, text: string, actor: { id: st
 }
 
 /** Numbers about how an organisation handles its findings. Every one is computed from the records. */
-export function metrics(orgId: string, now = Date.now()) {
-  const counts = db.prepare(`SELECT status, severity, COUNT(*) AS n FROM findings WHERE org_id = ? GROUP BY status, severity`).all(orgId) as { status: FindingStatus; severity: string; n: number }[];
+export function metrics(orgId: string, now = Date.now(), assetIds: string[] | null = null) {
+  // Members limited to departments: only their assets.
+  const S = assetIds ? " AND asset_id IN (SELECT value FROM json_each(?))" : "";
+  const A = assetIds ? [JSON.stringify(assetIds)] : [];
+  const counts = db.prepare(`SELECT status, severity, COUNT(*) AS n FROM findings WHERE org_id = ?${S} GROUP BY status, severity`).all(orgId, ...A) as { status: FindingStatus; severity: string; n: number }[];
   const by = (pred: (r: { status: FindingStatus; severity: string }) => boolean) => counts.filter(pred).reduce((n, r) => n + r.n, 0);
   const activeBySeverity = Object.fromEntries(["critical", "high", "medium", "low"].map((s) => [s, by((r) => r.severity === s && (r.status === "open" || r.status === "in_progress"))]));
   const since90 = new Date(now - 90 * 86_400_000).toISOString();
   const since30 = new Date(now - 30 * 86_400_000).toISOString();
-  const fixed90 = db.prepare("SELECT first_seen, fixed_at FROM findings WHERE org_id = ? AND status = 'fixed' AND fixed_at >= ?").all(orgId, since90) as { first_seen: string; fixed_at: string }[];
+  const fixed90 = db.prepare(`SELECT first_seen, fixed_at FROM findings WHERE org_id = ?${S} AND status = 'fixed' AND fixed_at >= ?`).all(orgId, ...A, since90) as { first_seen: string; fixed_at: string }[];
   const days = fixed90.map((r) => (Date.parse(r.fixed_at) - Date.parse(r.first_seen)) / 86_400_000);
-  const oldest = db.prepare("SELECT MIN(first_seen) AS t FROM findings WHERE org_id = ? AND status IN ('open','in_progress') AND severity IN ('critical','high')").get(orgId) as { t: string | null };
+  const oldest = db.prepare(`SELECT MIN(first_seen) AS t FROM findings WHERE org_id = ?${S} AND status IN ('open','in_progress') AND severity IN ('critical','high')`).get(orgId, ...A) as { t: string | null };
   return {
     active: by((r) => r.status === "open" || r.status === "in_progress"),
     activeBySeverity,
     inProgress: by((r) => r.status === "in_progress"),
     accepted: by((r) => r.status === "accepted"),
-    fixedLast30: (db.prepare("SELECT COUNT(*) AS n FROM findings WHERE org_id = ? AND status = 'fixed' AND fixed_at >= ?").get(orgId, since30) as { n: number }).n,
+    fixedLast30: (db.prepare(`SELECT COUNT(*) AS n FROM findings WHERE org_id = ?${S} AND status = 'fixed' AND fixed_at >= ?`).get(orgId, ...A, since30) as { n: number }).n,
     /** Average days from first found to confirmed fixed, over fixes in the last 90 days. null: no fixes yet. */
     meanDaysToFix: days.length ? Math.round((days.reduce((a, b) => a + b, 0) / days.length) * 10) / 10 : null,
     fixesMeasured: days.length,
     oldestCriticalOrHighDays: oldest.t ? Math.floor((now - Date.parse(oldest.t)) / 86_400_000) : null,
-    unassignedActive: (db.prepare("SELECT COUNT(*) AS n FROM findings WHERE org_id = ? AND status IN ('open','in_progress') AND assignee_id IS NULL").get(orgId) as { n: number }).n,
+    unassignedActive: (db.prepare(`SELECT COUNT(*) AS n FROM findings WHERE org_id = ?${S} AND status IN ('open','in_progress') AND assignee_id IS NULL`).get(orgId, ...A) as { n: number }).n,
   };
 }

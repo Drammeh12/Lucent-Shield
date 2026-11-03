@@ -18,6 +18,9 @@ import {
 import { scanWeb } from "../src/scanners/web.ts";
 import { scanArtifact } from "../src/scanners/forensics.ts";
 
+// The test sites listen on this machine; a real installation refuses internal addresses unless told otherwise.
+process.env.LUCENT_ALLOW_INTERNAL = "1";
+
 const names = (ds: { name: string; version: string }[]) => ds.map((d) => `${d.name}@${d.version}`).sort();
 
 // ------------------------------------------------------------ dependencies

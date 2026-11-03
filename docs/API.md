@@ -33,8 +33,27 @@ Status codes: 400 bad input, 401 not signed in or bad signature, 402 plan limit 
 | `POST /api/orgs/current/invites` | members.manage | `{email, role}` |
 | `DELETE /api/orgs/current/invites/:id` | members.manage | |
 | `POST /api/invites/:id/accept`, `/decline` | the invited email | |
-| `PATCH /api/orgs/current/members/:userId` | members.manage | `{role}`. Never your own |
+| `PATCH /api/orgs/current/members/:userId` | members.manage | `{role}`. Never your own. Or `{scoped: true or false}`: limit a member to their departments, or give whole access (never owners or admins) |
 | `DELETE /api/orgs/current/members/:userId` | members.manage, or yourself to leave | |
+
+## Departments
+
+Departments nest up to four levels. A member limited to their departments (`scoped`) sees only the assets of their departments and the ones below them, and only those assets' findings, incidents, repairs, alerts and activity; other ids answer 404. Organisation-wide pages (Trust Ledger, compliance, the Bash Cloud integration) answer 403 with `code: "department_scope"`. Owners and admins always see everything. `GET /api/auth` returns `departments: {limited, member, leads, forAssets}`.
+
+A lead (security role or above) may, in departments they lead: add and remove members, invite new people (viewer, auditor or security, never above their own role; they arrive limited to that department), create departments inside, and move assets between departments they lead. Leads name leads, and rename, only below their own departments. Only owners and admins create top-level departments, delete them, limit people or change roles.
+
+| Method and path | Who | What it does |
+|---|---|---|
+| `GET /api/v1/departments` | member | Departments you may see, each with people, its assets and, including the ones inside it, assets, open findings by severity and active incidents; your places; unassigned assets (whole-access members) |
+| `POST /api/v1/departments` | owner, admin, or a lead (inside their department) | `{name, parentId?}` |
+| `PATCH /api/v1/departments/:id` | owner, admin, lead of a department above | `{name}` |
+| `DELETE /api/v1/departments/:id` | owner or admin | Refused while departments are inside it; its assets and waiting invitations move to the department above (or none) |
+| `POST /api/v1/departments/:id/members` | owner, admin, lead | `{userId, lead?}` (an existing member) |
+| `DELETE /api/v1/departments/:id/members/:userId` | owner, admin, lead; anyone for themselves | |
+| `POST /api/v1/departments/:id/invites` | owner, admin, lead | `{email, role}` |
+| `POST /api/v1/departments/assign` | owner, admin, lead (between their departments) | `{assetId, departmentId}`; null (owners and admins) for no department |
+
+`POST /api/assets` takes an optional `departmentId`; members limited to departments must give one of theirs.
 
 ## Assets, scans and reports
 

@@ -22,18 +22,37 @@ const UA = "LucentShield (+authorised, read-only security scan of an owned site)
 
 // ------------------------------------------------------------------ safety
 
-// Cloud-metadata SSRF guard. Even though scanning is operator-only, a server on
-// a cloud host must never be tricked into fetching its own instance metadata
-// (169.254.169.254 / metadata.google.internal), which can leak credentials.
-// Set LUCENT_ALLOW_INTERNAL=1 to disable (e.g. to scan internal/LAN assets).
-export async function isBlockedHost(host: string): Promise<boolean> {
-  if (process.env.LUCENT_ALLOW_INTERNAL === "1") return false;
-  if (/(^|\.)metadata\.google\.internal$/i.test(host)) return true;
-  let ip = host;
-  if (!isIP(host)) {
-    try { ip = (await lookup(host)).address; } catch { return false; }
+// Internal-address guard. Lucent Shield never fetches loopback, private-network,
+// carrier-grade NAT, link-local (including cloud instance metadata at
+// 169.254.169.254 / metadata.google.internal) or unspecified addresses, so it
+// cannot be pointed at the server it runs on or at a network behind it.
+// An installation that is meant to assess its own internal network (a sovereign
+// installation on the customer's servers) sets LUCENT_ALLOW_INTERNAL=1; cloud
+// metadata stays blocked even then.
+const v4 = (ip: string) => ip.split(".").map(Number);
+export function isInternalIp(ip: string): boolean {
+  const mapped = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/i.exec(ip);
+  if (mapped) ip = mapped[1];
+  if (isIP(ip) === 4) {
+    const [a, b] = v4(ip);
+    return a === 0 || a === 10 || a === 127 || (a === 100 && b >= 64 && b <= 127) || (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 198 && (b === 18 || b === 19)) || a >= 224;
   }
-  return /^169\.254\./.test(ip) || /^fe80:/i.test(ip); // link-local, incl. cloud metadata
+  const x = ip.toLowerCase();
+  return x === "::" || x === "::1" || /^f[cd]/.test(x) || /^fe[89ab]/.test(x) || /^ff/.test(x);
+}
+const isMetadata = (host: string, ip: string) => /(^|\.)metadata\.google\.internal$/i.test(host) || /^169\.254\./.test(ip) || /^fe80:/i.test(ip) || ip === "fd00:ec2::254";
+
+export async function isBlockedHost(host: string): Promise<boolean> {
+  const h = host.replace(/^\[|\]$/g, "").toLowerCase();
+  const allowInternal = process.env.LUCENT_ALLOW_INTERNAL === "1";
+  if (/(^|\.)metadata\.google\.internal$/.test(h)) return true;
+  if (!allowInternal && (h === "localhost" || h.endsWith(".localhost") || h.endsWith(".internal") || h.endsWith(".local"))) return true;
+  let ips: string[] = [h];
+  if (!isIP(h)) {
+    try { ips = (await lookup(h, { all: true })).map((r) => r.address); } catch { return false; }
+  }
+  // Any internal answer blocks the name: a mix of public and private answers is how rebinding tricks start.
+  return ips.some((ip) => isMetadata(h, ip) || (!allowInternal && isInternalIp(ip)));
 }
 
 // ---------------------------------------------------------------- requests
@@ -196,9 +215,9 @@ export async function scanWeb(rawUrl: string): Promise<Finding[]> {
   if (await isBlockedHost(url.hostname)) {
     return [{
       rule: "web.blocked-internal", severity: "info", category: "web", location: url.href,
-      title: "Address blocked (internal/metadata)",
-      detail: "This address points at a cloud metadata or link-local endpoint, which Lucent Shield will not fetch, to avoid leaking server credentials.",
-      remediation: "Scan a public address you own. To allow internal targets on a trusted host, set LUCENT_ALLOW_INTERNAL=1.",
+      title: "Address blocked (internal network)",
+      detail: "This address points inside a private network, at the server itself, or at a cloud metadata endpoint. Lucent Shield does not fetch these, so it cannot be used to reach systems behind a firewall.",
+      remediation: "Scan a public address you own. An installation on your own servers that should assess your internal network can allow it with LUCENT_ALLOW_INTERNAL=1 (cloud metadata stays blocked).",
     }];
   }
 

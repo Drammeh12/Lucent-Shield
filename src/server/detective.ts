@@ -293,9 +293,10 @@ function rowTo(r: any): Incident {
   return { id: r.id, orgId: r.org_id, assetId: r.asset_id, assetName: r.asset_name ?? "(removed asset)", rule: r.rule, classification: r.classification, severity: r.severity, status: r.status, openedAt: r.opened_at, updatedAt: r.updated_at, resolvedAt: r.resolved_at, signals: r.n, diagnosis, resolution: _resolution };
 }
 
-export function list(orgId: string, f: { status?: string; limit?: number; offset?: number } = {}): { incidents: Incident[]; total: number } {
+export function list(orgId: string, f: { status?: string; limit?: number; offset?: number; assetIds?: string[] | null } = {}): { incidents: Incident[]; total: number } {
   const where = ["i.org_id = ?"];
   const args: (string | number)[] = [orgId];
+  if (f.assetIds) { where.push("i.asset_id IN (SELECT value FROM json_each(?))"); args.push(JSON.stringify(f.assetIds)); }
   if (f.status === "active") where.push("i.status != 'resolved'");
   else if (f.status && ["open", "investigating", "resolved"].includes(f.status)) { where.push("i.status = ?"); args.push(f.status); }
   const limit = Math.min(Math.max(1, f.limit ?? 50), 200);
@@ -339,19 +340,21 @@ export function update(orgId: string, id: string, change: { status?: IncidentSta
   });
 }
 
-export function metrics(orgId: string, now = Date.now()) {
-  const open = db.prepare("SELECT severity, COUNT(*) AS n FROM incidents WHERE org_id = ? AND status != 'resolved' GROUP BY severity").all(orgId) as { severity: Sev; n: number }[];
+export function metrics(orgId: string, now = Date.now(), assetIds: string[] | null = null) {
+  const S = assetIds ? " AND asset_id IN (SELECT value FROM json_each(?))" : "";
+  const A = assetIds ? [JSON.stringify(assetIds)] : [];
+  const open = db.prepare(`SELECT severity, COUNT(*) AS n FROM incidents WHERE org_id = ?${S} AND status != 'resolved' GROUP BY severity`).all(orgId, ...A) as { severity: Sev; n: number }[];
   const since90 = new Date(now - 90 * 86_400_000).toISOString();
-  const res = db.prepare("SELECT opened_at, resolved_at FROM incidents WHERE org_id = ? AND status = 'resolved' AND resolved_at >= ?").all(orgId, since90) as { opened_at: string; resolved_at: string }[];
+  const res = db.prepare(`SELECT opened_at, resolved_at FROM incidents WHERE org_id = ?${S} AND status = 'resolved' AND resolved_at >= ?`).all(orgId, ...A, since90) as { opened_at: string; resolved_at: string }[];
   const hours = res.map((r) => (Date.parse(r.resolved_at) - Date.parse(r.opened_at)) / 3_600_000);
   const day = new Date(now - 86_400_000).toISOString();
-  const blocked24h = (db.prepare("SELECT doc FROM signals WHERE org_id = ? AND type = 'shield.attacks' AND at >= ?").all(orgId, day) as any[]).reduce((n, r) => n + (JSON.parse(r.doc).blocked ?? 0), 0);
+  const blocked24h = (db.prepare(`SELECT doc FROM signals WHERE org_id = ?${S} AND type = 'shield.attacks' AND at >= ?`).all(orgId, ...A, day) as any[]).reduce((n, r) => n + (JSON.parse(r.doc).blocked ?? 0), 0);
   return {
     active: open.reduce((n, r) => n + r.n, 0),
     activeBySeverity: Object.fromEntries(SEV_ORDER.map((s) => [s, open.find((r) => r.severity === s)?.n ?? 0])),
     resolved90: res.length,
     meanHoursToResolve: hours.length ? Math.round((hours.reduce((a, b) => a + b, 0) / hours.length) * 10) / 10 : null,
     attacksBlocked24h: blocked24h,
-    signals24h: (db.prepare("SELECT COUNT(*) AS n FROM signals WHERE org_id = ? AND at >= ?").get(orgId, day) as { n: number }).n,
+    signals24h: (db.prepare(`SELECT COUNT(*) AS n FROM signals WHERE org_id = ?${S} AND at >= ?`).get(orgId, ...A, day) as { n: number }).n,
   };
 }

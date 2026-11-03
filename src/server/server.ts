@@ -20,6 +20,9 @@ import { findingRoutes } from "./routes/findings.ts";
 import { incidentRoutes } from "./routes/incidents.ts";
 import { healerRoutes, signingKeyBody } from "./routes/healer.ts";
 import { complianceRoutes } from "./routes/compliance.ts";
+import { departmentRoutes } from "./routes/departments.ts";
+import { scopeFor } from "./departments.ts";
+import { SOVEREIGN } from "./sovereign.ts";
 import { incidentHooks } from "./detective.ts";
 import { suggest } from "./healer.ts";
 import { json, clientIp, sameSite, HTTPS, CSP } from "./http.ts";
@@ -79,7 +82,7 @@ async function api(req: IncomingMessage, res: ServerResponse, url: URL): Promise
   if (method !== "GET" && !sameSite(req)) return json(res, 403, { error: "Blocked." });
   const active = activeOrg(s);
   if (!active) return json(res, 403, { error: "Your account has no organisation. Contact support." });
-  const ctx: Ctx = { req, res, url, path, method, ip: clientIp(req), token: s.token, session: s.session, user: s.user, admin: isAdminUser(s.user), org: active.org, role: active.role };
+  const ctx: Ctx = { req, res, url, path, method, ip: clientIp(req), token: s.token, session: s.session, user: s.user, admin: isAdminUser(s.user), org: active.org, role: active.role, scope: scopeFor(active.org.id, s.user.id, active.role) };
 
   if (await accountRoutes(ctx)) return;
   // Nothing else works until the account's authenticator app is set up.
@@ -88,7 +91,7 @@ async function api(req: IncomingMessage, res: ServerResponse, url: URL): Promise
   // The favicon of a site, fetched server-side so the page can show it under its strict CSP.
   if (path === "/api/favicon" && method === "GET") return favicon(res, url);
 
-  for (const route of [healerRoutes, adminRoutes, orgRoutes, ledgerRoutes, integrationRoutes, findingRoutes, incidentRoutes, complianceRoutes, assetRoutes]) if (await route(ctx)) return;
+  for (const route of [healerRoutes, adminRoutes, orgRoutes, ledgerRoutes, integrationRoutes, findingRoutes, incidentRoutes, complianceRoutes, departmentRoutes, assetRoutes]) if (await route(ctx)) return;
   json(res, 404, { error: "Unknown endpoint." });
 }
 
@@ -97,6 +100,8 @@ async function favicon(res: ServerResponse, url: URL): Promise<void> {
   let host = "";
   try { host = new URL(/^https?:\/\//.test(u) ? u : "https://" + u).hostname; } catch {}
   if (!host) return json(res, 400, { error: "bad host" });
+  // A sovereign installation makes no outside calls: the dashboard shows a plain icon instead.
+  if (SOVEREIGN) return json(res, 404, { error: "no icon" });
   try {
     const r = await fetch(`https://www.google.com/s2/favicons?domain=${encodeURIComponent(host)}&sz=128`, { signal: AbortSignal.timeout(5000) });
     if (!r.ok) throw new Error("no icon");

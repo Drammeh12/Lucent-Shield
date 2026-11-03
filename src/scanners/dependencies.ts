@@ -23,8 +23,16 @@ import { SEVERITY_RANK } from "../types.ts";
 export type Ecosystem = "npm" | "PyPI" | "Go" | "RubyGems" | "Packagist" | "crates.io" | "Maven" | "NuGet";
 export interface Dep { name: string; version: string; ecosystem: Ecosystem; source: string }
 
-const OSV_BATCH = "https://api.osv.dev/v1/querybatch";
-const OSV_VULN = "https://api.osv.dev/v1/vulns/";
+/**
+ * The OSV advisory service: LUCENT_OSV_URL (an internal mirror) when set; the
+ * public api.osv.dev otherwise; none on a sovereign installation
+ * (LUCENT_SOVEREIGN=1) without a mirror, which makes no outside calls.
+ */
+export function osvBase(): string {
+  const set = (process.env.LUCENT_OSV_URL ?? "").trim().replace(/\/+$/, "");
+  if (set) return set;
+  return (process.env.LUCENT_SOVEREIGN ?? "").trim() === "1" ? "" : "https://api.osv.dev";
+}
 const BATCH_SIZE = 500;
 const MAX_DETAILS = 400;
 const DETAIL_CONCURRENCY = 8;
@@ -260,6 +268,14 @@ export async function scanDependencies(root: string, files?: ScanFile[], fetcher
   const deps = collectDeps(manifestFiles);
   if (deps.length === 0) return [];
 
+  const base = osvBase();
+  if (!base) return [{
+    rule: "dependency.osv-off", severity: "info", category: "dependency",
+    title: "Dependencies not checked for known vulnerabilities",
+    detail: `Lucent Shield found ${deps.length} dependencies. This installation makes no outside calls and has no internal vulnerability database configured, so they were not checked against published advisories.`,
+    remediation: "Ask your administrator to set LUCENT_OSV_URL to an internal mirror of the OSV database.",
+  }];
+  const OSV_BATCH = `${base}/v1/querybatch`, OSV_VULN = `${base}/v1/vulns/`;
   // 1) Which packages have known vulnerabilities (batched).
   const vulnIds: string[][] = [];
   try {
@@ -278,7 +294,7 @@ export async function scanDependencies(root: string, files?: ScanFile[], fetcher
       rule: "dependency.osv-unreachable", severity: "info", category: "dependency",
       title: "Could not check dependencies for known vulnerabilities",
       detail: `Lucent Shield found ${deps.length} dependencies but could not reach the OSV vulnerability database (${err instanceof Error ? err.message : String(err)}), so this check was skipped.`,
-      remediation: "Check the server's internet access and scan again. OSV is at api.osv.dev.",
+      remediation: `Check that this server can reach ${base} and scan again.`,
     }];
   }
 

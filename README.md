@@ -25,6 +25,8 @@ Lucent Shield watches the code and websites you own, tells you in plain words wh
 
 **Compliance evidence.** The Compliance page maps 32 controls from ISO/IEC 27001:2022, SOC 2, NIST CSF 2.0 and Nigeria's Data Protection Act 2023 to what Lucent Shield's own records show (two-step login, roles, assessments, how fast serious findings are fixed, incidents, repairs, the Trust Ledger), with statements from your owners or admins where the platform cannot see something. It shows gaps plainly and exports an evidence pack for your auditor. It is not an audit or a certification, and it never says "compliant".
 
+**Departments.** Divide an organisation into departments with their own leads. Leads add people, invite new ones and move assets in their departments without being admins, and anyone limited to their departments sees only those assets.
+
 **Shielded on Bash Cloud.** Sites hosted on Bash Cloud sit behind Lucent Shield: every visit passes through it, which blocks common attacks in the address (SQL, script and command injection, path traversal), never serves secret files, limits password guessing and adds missing security headers. Lucent Shield recognises these sites when it scans them and shows them as **Shielded**.
 
 ## Reports
@@ -109,7 +111,7 @@ Settings you pass through the environment:
 
 - `LUCENT_ADMIN_EMAIL`: the email of the admin account. Create your account with this email to get the Admin tab: every account, the authorization audit trail (with a download), sign-in and sign-up attempts, all assets, and the server's health and safety settings.
 - `LUCENT_ADMIN_PASSWORD`: needed once, to create the admin account. Without it, nobody can sign up with the admin email.
-- `LUCENT_SIGNUPS=closed`: stop new accounts (the admin can still create theirs).
+- `LUCENT_SIGNUPS=closed`: stop new accounts. The admin, and people invited into an organisation, can still create theirs.
 - `TRUST_PROXY=1`: mark the login cookie Secure when you serve over HTTPS behind a proxy.
 - `LUCENT_GITHUB_TOKEN`: a token so the admin's white box scans can reach private GitHub repositories. Other accounts never use it.
 - `LUCENT_ALERT_WEBHOOK`: a Slack or Discord webhook to also receive monitoring alerts.
@@ -120,6 +122,9 @@ Settings you pass through the environment:
 - `LUCENT_CONTACT_EMAIL`: where customers are told to write to start a paid plan, until online payment opens.
 - `LUCENT_PRICES`, `LUCENT_BASHCLOUD_DISCOUNT`: change prices (for example `{"starter":{"ngn":6000,"usd":5}}`) and the Bash Cloud discount in percent (default 25).
 - `LUCENT_LIMITS=off`: no plan limits (a private installation).
+- `LUCENT_SOVEREIGN=1`: no outside calls of Lucent Shield's own (no site icons from Google, no public advisory database). See `docs/SOVEREIGN.md` for installing on your own servers.
+- `LUCENT_OSV_URL`: an internal mirror of the OSV advisory database, used instead of api.osv.dev.
+- `LUCENT_ALLOW_INTERNAL=1`: allow assessing sites and repositories on private networks (for an installation inside your own network). Cloud metadata addresses stay blocked.
 
 ### Upgrading from 0.19 or earlier
 
@@ -131,7 +136,7 @@ The first start of 0.20 moves the old data files into the database: every accoun
 2. On Lucent Shield, set `LUCENT_BASHCLOUD_URL` to Bash Cloud's address (and, ideally, `LUCENT_BASHCLOUD_PUBLIC_KEY`).
 3. Redeploy both. Lucent Shield's Integrations page shows **Connected** when it works.
 
-More detail: `docs/ARCHITECTURE-ASSESSMENT.md`, `docs/API.md`, `docs/THREAT-MODEL.md`, `docs/IMPLEMENTATION-REPORT.md`.
+More detail: `docs/ARCHITECTURE-ASSESSMENT.md`, `docs/API.md`, `docs/THREAT-MODEL.md`, `docs/IMPLEMENTATION-REPORT.md`, `docs/SOVEREIGN.md`.
 
 ## How well it works
 

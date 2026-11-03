@@ -95,6 +95,28 @@ const MIGRATIONS: string[] = [
      asset_id TEXT NOT NULL UNIQUE REFERENCES assets(id) ON DELETE CASCADE, doc TEXT NOT NULL,
      PRIMARY KEY (provider, external_id, org_id)
    );`,
+
+  // 4: findings as records with a life: status, owner, history.
+  `CREATE TABLE findings (
+     id TEXT PRIMARY KEY,
+     org_id TEXT NOT NULL REFERENCES orgs(id) ON DELETE CASCADE,
+     asset_id TEXT NOT NULL REFERENCES assets(id) ON DELETE CASCADE,
+     fingerprint TEXT NOT NULL,
+     rule TEXT NOT NULL,
+     severity TEXT NOT NULL CHECK (severity IN ('critical','high','medium','low')),
+     status TEXT NOT NULL CHECK (status IN ('open','in_progress','accepted','fixed')),
+     assignee_id TEXT REFERENCES users(id) ON DELETE SET NULL,
+     first_seen TEXT NOT NULL, last_seen TEXT NOT NULL, fixed_at TEXT,
+     doc TEXT NOT NULL,
+     UNIQUE (asset_id, fingerprint)
+   );
+   CREATE INDEX findings_org ON findings(org_id, status, severity);
+   CREATE TABLE finding_events (
+     id INTEGER PRIMARY KEY AUTOINCREMENT,
+     finding_id TEXT NOT NULL REFERENCES findings(id) ON DELETE CASCADE,
+     at TEXT NOT NULL, actor_id TEXT, actor_email TEXT, kind TEXT NOT NULL, text TEXT NOT NULL
+   );
+   CREATE INDEX finding_events_f ON finding_events(finding_id, id);`,
 ];
 
 function migrate(): void {

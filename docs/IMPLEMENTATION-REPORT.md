@@ -1,6 +1,16 @@
-# Implementation report: Lucent Shield 0.20 and Bash Cloud
+# Implementation report: Lucent Shield 0.21 and Bash Cloud
 
 Stage 1 of the Master Product Architecture directive: **foundation and the Bash Cloud link**, chosen by the founder from three options. Database: SQLite now, PostgreSQL-ready. Two-step login: stays compulsory for everyone.
+
+## Stage 2 (0.21): findings you can track
+
+- Every assessment is compared with what is already known for the asset: new problems are opened, known ones keep their status and owner, and ones a successful assessment no longer finds are marked **fixed** with the date. A problem that comes back is reopened, with its history kept. An assessment that could not reach the asset changes nothing.
+- People move findings between open, in progress and risk accepted (owners and admins only, with a reason). Nobody can mark a finding fixed by hand.
+- Assigning, comments and a full history per finding; status changes, assignments and accepted risks go to the Trust Ledger.
+- Findings page with real metrics: open by severity, in progress, fixed in 30 days, average time to fix, oldest open critical or high, unassigned.
+- Existing assets' last results became findings on upgrade.
+- Files: `src/server/findings.ts`, `routes/findings.ts`, migration 4, Findings page in `src/ui/workspace.js`. Tested end to end in `test/findings.test.ts` (open, line moves, assign, refused manual "fixed", accepted-risk rules, confirmed fix, reopen, isolation).
+- Tests: **85 of 85** pass.
 
 ## What was inspected
 
@@ -33,7 +43,7 @@ The scanning engine (white box, black box, forensics) and its benchmark; account
 
 ## Partially implemented
 
-- **Payments**: the prices and the rules are enforced, but there is no checkout. The platform admin switches an edition on after payment; the server works out and records the amount.
+- **Payments** (scheduled last, by decision): the prices and the rules are enforced, but there is no checkout. The platform admin switches an edition on after payment; the server works out and records the amount.
 - **Application inventory**: apps, sites and repositories with Bash Cloud hosting and deployment details. No cloud resource, container, database or API inventory.
 - **Organisation hierarchy**: one level (organisations). No business units or departments yet.
 - **Educational animations**: the existing guided video was not updated for organisations, the ledger or the Bash Cloud flow.

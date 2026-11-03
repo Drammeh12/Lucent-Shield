@@ -8,6 +8,7 @@ import { randomUUID, randomBytes, scryptSync, timingSafeEqual, createHash } from
 import { countBySeverity, type Finding, type ScanResult } from "../types.ts";
 import { shieldFor, type AssetKind, type Shield } from "../engine.ts";
 import { db, tx, getMeta, setMeta, parse, parseAll } from "./db.ts";
+import { syncScan } from "./findings.ts";
 
 export type Role = "owner" | "admin" | "security" | "auditor" | "viewer";
 export const ROLES: Role[] = ["owner", "admin", "security", "auditor", "viewer"];
@@ -452,6 +453,7 @@ export const store = {
       a.scanQueued = false;
     });
     if (!asset) return undefined;
+    syncScan(asset, result.findings, result.finishedAt);
     setMeta("scans", String(Number(getMeta("scans") ?? 0) + 1));
     const who = byUserId ?? asset.ownerId;
     if (who) this.updateUser(who, (u) => { u.scans = (u.scans ?? 0) + 1; });

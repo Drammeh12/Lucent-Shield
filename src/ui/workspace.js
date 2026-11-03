@@ -108,6 +108,7 @@ window.LucentWorkspace = function (h) {
     "org.created": "Organisation created", "org.renamed": "Organisation renamed", "org.deleted": "Organisation deleted",
     "member.invited": "Member invited", "member.joined": "Member joined", "member.removed": "Member removed", "member.left": "Member left", "member.role-changed": "Role changed", "member.invite-cancelled": "Invitation cancelled", "member.invite-declined": "Invitation declined",
     "plan.changed": "Plan changed", "ledger.verified": "Ledger checked", "ledger.exported": "Ledger exported", "ledger.started": "Ledger started", "data.imported": "Data moved into the database",
+    "finding.status-changed": "Finding status changed", "finding.risk-accepted": "Risk accepted", "finding.assigned": "Finding assigned",
     "app.registered": "Application connected", "identity.linked": "Bash Cloud account linked", "integration.deploy-event": "Bash Cloud deployment received",
     "sso.rejected": "Bash Cloud sign-on refused", "sso.replayed": "Reused Bash Cloud sign-on refused", "integration.event-rejected": "Bash Cloud event refused",
   };
@@ -230,5 +231,106 @@ window.LucentWorkspace = function (h) {
     };
   }
 
-  return { orgView, ledgerView, integrationsView, invitesBanner, wireInvites, sso, protectView };
+  /* ---------------- findings ---------------- */
+  const SEV = ["critical", "high", "medium", "low"];
+  const FSTATUS = { open: ["exposed", "Open"], in_progress: ["at_risk", "In progress"], accepted: ["new", "Risk accepted"], fixed: ["secure", "Fixed"] };
+  const days = (iso) => Math.max(0, Math.floor((Date.now() - Date.parse(iso)) / 86_400_000));
+  async function findingsView(el, ctx, keep) {
+    const st = keep || { status: "active", severity: "", assignee: "", q: "", offset: 0 };
+    if (!keep) el.innerHTML = `<div class="empty">Loading…</div>`;
+    const qs = new URLSearchParams({ status: st.status, limit: "50", offset: String(st.offset) });
+    if (st.severity) qs.set("severity", st.severity);
+    if (st.assignee) qs.set("assignee", st.assignee);
+    if (st.q) qs.set("q", st.q);
+    let d, m;
+    try { [d, m] = await Promise.all([api(`/api/v1/findings?${qs}`), api("/api/v1/findings/metrics")]); } catch (ex) { el.innerHTML = `<div class="empty">${esc(ex.message)}</div>`; return; }
+    const row = (f) => `<tr class="click" data-fid="${esc(f.id)}"><td><span class="sev ${f.severity}">${f.severity}</span></td><td><b>${esc(f.title)}</b><div class="sub mono">${esc(f.location || "")}${f.line ? `:${f.line}` : ""}</div></td>
+      <td>${esc(f.assetName)}</td><td><span class="tag ${FSTATUS[f.status][0]}">${FSTATUS[f.status][1]}</span></td><td>${f.assigneeEmail ? esc(f.assigneeEmail) : `<span class="faint">Nobody</span>`}</td>
+      <td>${f.status === "fixed" ? `fixed ${timeAgo(f.fixedAt)}` : `${days(f.firstSeen)} ${days(f.firstSeen) === 1 ? "day" : "days"}`}</td></tr>`;
+    if (keep && st.offset > 0) {
+      el.querySelector("#fBody").insertAdjacentHTML("beforeend", d.findings.map(row).join(""));
+      const more = el.querySelector("#fMore");
+      if (st.offset + d.findings.length >= d.total) more.remove();
+      wireRows(el, ctx, st);
+      return;
+    }
+    const tile = (n, label, sub, cls = "") => `<div class="ftile ${cls}"><div class="n">${n}</div><div class="l">${label}</div>${sub ? `<div class="s">${sub}</div>` : ""}</div>`;
+    el.innerHTML = `
+      <div class="pg-head"><div><h2>Findings</h2><p class="muted">Every problem the assessments found in ${esc(ctx.org.name)}, with who is on it. A finding is marked fixed only when a later assessment no longer finds it.</p></div></div>
+      <div class="ftiles">
+        ${tile(m.active, "Open", SEV.filter((s) => m.activeBySeverity[s]).map((s) => `${m.activeBySeverity[s]} ${s}`).join(", ") || "Nothing open", m.activeBySeverity.critical + m.activeBySeverity.high ? "bad" : "ok")}
+        ${tile(m.inProgress, "In progress", `${m.unassignedActive} open with nobody assigned`)}
+        ${tile(m.fixedLast30, "Fixed in 30 days", "confirmed by a later assessment", m.fixedLast30 ? "ok" : "")}
+        ${tile(m.meanDaysToFix === null ? "–" : `${m.meanDaysToFix} d`, "Average time to fix", m.fixesMeasured ? `over ${m.fixesMeasured} ${m.fixesMeasured === 1 ? "fix" : "fixes"} in 90 days` : "appears after the first fix")}
+        ${tile(m.oldestCriticalOrHighDays === null ? "–" : `${m.oldestCriticalOrHighDays} d`, "Oldest critical or high", m.oldestCriticalOrHighDays === null ? "none open" : "still open", m.oldestCriticalOrHighDays ? "bad" : "")}
+      </div>
+      <form class="ffilter" id="fFilter">
+        <select name="status" aria-label="Status">${[["active", "Open and in progress"], ["open", "Open"], ["in_progress", "In progress"], ["accepted", "Risk accepted"], ["fixed", "Fixed"], ["all", "All"]].map(([v, l]) => `<option value="${v}" ${st.status === v ? "selected" : ""}>${l}</option>`).join("")}</select>
+        <select name="severity" aria-label="Severity"><option value="">Any severity</option>${SEV.map((s) => `<option value="${s}" ${st.severity === s ? "selected" : ""}>${s[0].toUpperCase() + s.slice(1)}</option>`).join("")}</select>
+        <select name="assignee" aria-label="Assigned to"><option value="">Anyone</option><option value="me" ${st.assignee === "me" ? "selected" : ""}>Assigned to me</option><option value="none" ${st.assignee === "none" ? "selected" : ""}>Nobody assigned</option></select>
+        <input name="q" type="search" placeholder="Search title or file" value="${esc(st.q)}" aria-label="Search">
+      </form>
+      <div class="pnl adm-block"><div class="adm-table"><table><thead><tr><th>Severity</th><th>Finding</th><th>Asset</th><th>Status</th><th>Assigned to</th><th>Age</th></tr></thead>
+        <tbody id="fBody">${d.findings.map(row).join("") || `<tr><td colspan="6">${st.status === "active" && !st.severity && !st.q && !st.assignee ? "Nothing open. Findings appear here after an assessment." : "No findings match."}</td></tr>`}</tbody></table></div>
+        ${d.total > d.findings.length ? `<button class="ghost small" id="fMore" type="button">Show more (${d.total - d.findings.length})</button>` : ""}</div>`;
+    const form = el.querySelector("#fFilter");
+    let t;
+    const apply = () => findingsView(el, ctx, { status: form.status.value, severity: form.severity.value, assignee: form.assignee.value, q: form.q.value.trim(), offset: 0 });
+    form.onchange = apply;
+    form.q.oninput = () => { clearTimeout(t); t = setTimeout(apply, 300); };
+    form.onsubmit = (e) => { e.preventDefault(); apply(); };
+    const more = el.querySelector("#fMore");
+    if (more) more.onclick = () => { st.offset += 50; findingsView(el, ctx, st); };
+    wireRows(el, ctx, st);
+  }
+  function wireRows(el, ctx, st) {
+    el.querySelectorAll("[data-fid]").forEach((r) => { r.onclick = () => openFinding(r.dataset.fid, ctx, () => findingsView(el, ctx, { ...st, offset: 0 })); });
+  }
+
+  async function openFinding(id, ctx, onChange) {
+    let f, members = [];
+    try { f = (await api(`/api/v1/findings/${id}`)).finding; members = (await api("/api/orgs/current/members")).members; } catch (ex) { return alert(ex.message); }
+    const write = ctx.perms.includes("assets.write");
+    const boss = ctx.role === "owner" || ctx.role === "admin";
+    const d = h.drawer(`<h2>${esc(f.title)}</h2>
+      <div class="sub">${esc(f.assetName)} · ${esc(f.location || "")}${f.line ? `:${f.line}` : ""}</div>
+      <div class="fmeta"><span class="sev ${f.severity}">${f.severity}</span><span class="tag ${FSTATUS[f.status][0]}">${FSTATUS[f.status][1]}</span><span class="faint">First found ${new Date(f.firstSeen).toLocaleDateString()} · last seen ${timeAgo(f.lastSeen)}</span></div>
+      ${f.evidence ? `<pre>${esc(f.evidence)}</pre>` : ""}
+      <div class="detail">${esc(f.detail)}</div>
+      <div class="fix"><b>How to fix:</b> ${esc(f.remediation)}</div>
+      ${f.status === "accepted" && f.acceptedReason ? `<div class="pnl note-pnl">${ic("key", 16)}<div><b>Risk accepted:</b> ${esc(f.acceptedReason)}</div></div>` : ""}
+      ${write && f.status !== "fixed" ? `<div class="fctl">
+        <label>Status<select id="fStatus">${["open", "in_progress", ...(boss ? ["accepted"] : [])].map((s) => `<option value="${s}" ${f.status === s ? "selected" : ""}>${FSTATUS[s][1]}</option>`).join("")}${f.status === "accepted" && !boss ? `<option value="accepted" selected>Risk accepted</option>` : ""}</select></label>
+        <label>Assigned to<select id="fWho"><option value="">Nobody</option>${members.map((mm) => `<option value="${esc(mm.userId)}" ${f.assigneeId === mm.userId ? "selected" : ""}>${esc(mm.name)} (${esc(mm.email)})</option>`).join("")}</select></label>
+        <div id="fReason" hidden><label class="lf">Why is this risk accepted?<textarea rows="2" maxlength="500" placeholder="For example: the key is disabled; the file is kept for history."></textarea></label><button class="btn small" id="fAccept" type="button">Accept the risk</button></div>
+        <p class="faint small">It will show as fixed once an assessment no longer finds it.</p></div>` : f.status === "fixed" ? `<div class="pnl verdict ok">${ic("shield", 18)}<div><b>Confirmed fixed</b> by the assessment of ${new Date(f.fixedAt).toLocaleDateString()}. If it comes back, it reopens automatically.</div></div>` : ""}
+      <div class="err" id="fErr" role="alert"></div>
+      <h3 class="fh3">History</h3>
+      <ol class="fhist">${f.history.map((e) => `<li><span class="when">${new Date(e.at).toLocaleString()}</span> ${e.actorEmail ? `<b>${esc(e.actorEmail)}</b>` : `<b>Lucent Shield</b>`}: ${esc(e.text)}</li>`).join("")}</ol>
+      ${ctx.role !== "viewer" ? `<form id="fCom" class="fcom"><input name="text" maxlength="1000" placeholder="Add a note for the team" aria-label="Note"><button class="ghost small" type="submit">Add</button></form>` : ""}`);
+    const err = d.querySelector("#fErr");
+    const patch = async (body) => {
+      err.textContent = "";
+      try { await api(`/api/v1/findings/${id}`, { method: "PATCH", body }); d.close(); onChange(); openFinding(id, ctx, onChange); }
+      catch (ex) { err.textContent = ex.message; }
+    };
+    const s = d.querySelector("#fStatus");
+    if (s) s.onchange = () => {
+      if (s.value === "accepted") { d.querySelector("#fReason").hidden = false; return; }
+      d.querySelector("#fReason").hidden = true;
+      patch({ status: s.value });
+    };
+    const acc = d.querySelector("#fAccept");
+    if (acc) acc.onclick = () => patch({ status: "accepted", reason: d.querySelector("#fReason textarea").value });
+    const who = d.querySelector("#fWho");
+    if (who) who.onchange = () => patch({ assigneeId: who.value || null });
+    const c = d.querySelector("#fCom");
+    if (c) c.onsubmit = async (e) => {
+      e.preventDefault();
+      try { await api(`/api/v1/findings/${id}/comments`, { method: "POST", body: { text: c.text.value } }); d.close(); openFinding(id, ctx, onChange); }
+      catch (ex) { err.textContent = ex.message; }
+    };
+  }
+
+  return { orgView, ledgerView, integrationsView, invitesBanner, wireInvites, sso, protectView, findingsView, openFinding };
 };

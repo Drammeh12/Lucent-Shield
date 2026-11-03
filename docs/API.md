@@ -51,6 +51,18 @@ Status codes: 400 bad input, 401 not signed in or bad signature, 402 plan limit 
 | `DELETE /api/assets/:id` | assets.write | |
 | `GET /api/activity`, `GET /api/alerts`, `POST /api/alerts/read-all` | view | |
 
+## Findings
+
+A finding is opened by an assessment, worked on by people, and marked fixed only when a later assessment no longer finds it (then reopened if it comes back). Informational notes are not tracked.
+
+| Method and path | Permission | What it does |
+|---|---|---|
+| `GET /api/v1/findings?status=&severity=&asset=&assignee=&q=&limit=&offset=` | view | Worst and oldest first. `status`: `active` (default: open and in progress), `open`, `in_progress`, `accepted`, `fixed`, `all`. `assignee`: a user id, `me` or `none` |
+| `GET /api/v1/findings/metrics` | view | Open by severity, in progress, fixed in 30 days, average days to fix (last 90 days), oldest open critical or high, unassigned |
+| `GET /api/v1/findings/:id` | view | The finding with its full history |
+| `PATCH /api/v1/findings/:id` | assets.write | `{status: open, in_progress or accepted, reason}` (accepting needs owner or admin and a reason), and/or `{assigneeId}` (a member, or null) |
+| `POST /api/v1/findings/:id/comments` | any role but viewer | `{text}` |
+
 ## Trust Ledger
 
 | Method and path | Permission | What it does |

@@ -74,7 +74,7 @@
 
   // ---------- shell ----------
   function shell() {
-    const nav = [["dashboard", "home", "Dashboard"], ["assets", "assets", "Assets"], ["reports", "reports", "Activity"], ["org", "key", "Organisation"], ["ledger", "shield", "Trust Ledger"], ["integrations", "server", "Integrations"], ["settings", "gear", "Settings"]];
+    const nav = [["dashboard", "home", "Dashboard"], ["assets", "assets", "Assets"], ["findings", "alert", "Findings"], ["reports", "reports", "Activity"], ["org", "key", "Organisation"], ["ledger", "shield", "Trust Ledger"], ["integrations", "server", "Integrations"], ["settings", "gear", "Settings"]];
     if (ADMIN) nav.push(["admin", "key", "Admin"]);
     root.innerHTML = `<div class="app">
       <aside class="side">
@@ -196,6 +196,7 @@
     else if (VIEW === "org") W.orgView(el, ctxNow());
     else if (VIEW === "ledger") W.ledgerView(el, ctxNow());
     else if (VIEW === "integrations") W.integrationsView(el);
+    else if (VIEW === "findings") W.findingsView(el, ctxNow());
     if (VIEW === "dashboard") wireDashboard();
     // Invitations, and a clear note when this role cannot change anything.
     const notes = W.invitesBanner(INVITES) + (ORG && !can("assets.write") ? `<div class="pnl note-pnl">${ic("key", 16)}<div>You have <b>${esc(ROLE)}</b> access to <b>${esc(ORG.name)}</b>: you can look, but not scan or change anything.</div></div>` : "");
@@ -1189,7 +1190,7 @@
     if (polling) { clearInterval(polling); polling = null; }
     boot();
   }
-  const W = window.LucentWorkspace({ api, esc, ic, timeAgo, confirmBox, root, lastInput: () => LAST_INPUT, reloadAll, openPlans, isAdmin: () => ADMIN });
+  const W = window.LucentWorkspace({ api, esc, ic, timeAgo, confirmBox, root, drawer, lastInput: () => LAST_INPUT, reloadAll, openPlans, isAdmin: () => ADMIN });
 
   async function boot() {
     try {

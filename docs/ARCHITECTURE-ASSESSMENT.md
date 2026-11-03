@@ -63,10 +63,13 @@ src/server/
 
 ## 5. Roadmap (in order)
 
-1. **Payments.** Paystack checkout and webhook for Lucent Shield editions, reusing the entitlement engine and its server-side prices.
-2. **Applications and findings as first-class records.** Findings in their own table with status (open, accepted, fixed), owner and history, so remediation can be tracked and measured (time to fix).
-3. **Detective, deterministic first.** Correlate Bash Cloud shield events (blocked attacks), deployments, crashes and scan changes into incidents with evidence and a timeline. AI explanations later, behind a policy switch, never deciding on their own that an attack happened.
-4. **Self-Healer, starting with Bash Cloud.** Policy engine with the four risk levels and a kill switch; first actions are reversible ones Bash Cloud already supports (restart, roll back to the previous deployment), each needing approval by default.
-5. **Compliance evidence.** Control library (ISO 27001, SOC 2, NIST CSF, NDPA for Nigeria) mapped to evidence the platform already produces (ledger, two-step login, scans). Never a "compliant" badge.
-6. **Departments and delegated administration**, then the Sovereign installation guide (own servers, no outside calls, local key management).
-7. **External cloud integrations** (read-only roles), the Docker agent, SDKs.
+Payments (Paystack) come last, by the founder's decision; until then the platform admin switches plans on after payment.
+
+1. ~~Findings as records~~ **done in 0.21**: status (open, in progress, risk accepted, fixed), owner, history, comments, fixes confirmed by the next assessment, time-to-fix metrics.
+2. **Detective, deterministic first.** Correlate Bash Cloud shield events (blocked attacks), deployments, crashes and scan changes into incidents with evidence and a timeline. AI explanations later, behind a policy switch, never deciding on their own that an attack happened.
+3. **Self-Healer, starting with Bash Cloud.** Policy engine with the four risk levels and a kill switch; first actions are reversible ones Bash Cloud already supports (restart, roll back to the previous deployment), each needing approval by default.
+4. **Compliance evidence.** Control library (ISO 27001, SOC 2, NIST CSF, NDPA for Nigeria) mapped to evidence the platform already produces (ledger, two-step login, scans, findings). Never a "compliant" badge.
+5. **Departments and delegated administration**, then the Sovereign installation guide (own servers, no outside calls, local key management).
+6. **External cloud integrations** (read-only roles), the Docker agent, SDKs.
+7. **The new dashboard design**, showing the real numbers the stages above produce.
+8. **Payments** (Paystack checkout and webhook), reusing the entitlement engine and its server-side prices.

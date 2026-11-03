@@ -15,6 +15,8 @@ import { record, list as ledgerList } from "./ledger.ts";
 import { ADMIN_EMAIL, isAdminUser } from "./access.ts";
 import { startMonitor } from "./monitor.ts";
 import { startExternalTrial } from "./plans.ts";
+import { syncScan } from "./findings.ts";
+import { findingRoutes } from "./routes/findings.ts";
 import { json, clientIp, sameSite, HTTPS, CSP } from "./http.ts";
 import { sessionOf, activeOrg } from "./sessions.ts";
 import { VERSION } from "../engine.ts";
@@ -81,7 +83,7 @@ async function api(req: IncomingMessage, res: ServerResponse, url: URL): Promise
   // The favicon of a site, fetched server-side so the page can show it under its strict CSP.
   if (path === "/api/favicon" && method === "GET") return favicon(res, url);
 
-  for (const route of [adminRoutes, orgRoutes, ledgerRoutes, integrationRoutes, assetRoutes]) if (await route(ctx)) return;
+  for (const route of [adminRoutes, orgRoutes, ledgerRoutes, integrationRoutes, findingRoutes, assetRoutes]) if (await route(ctx)) return;
   json(res, 404, { error: "Unknown endpoint." });
 }
 
@@ -112,6 +114,11 @@ function upgradeTasks(): void {
       if (u) startExternalTrial(o, u.email);
     }
     setMeta("trials_backfilled", new Date().toISOString());
+  }
+  // Findings became records in 0.21: start them from each asset's last assessment.
+  if (!getMeta("findings_backfilled")) {
+    for (const a of store.list()) if (a.orgId && a.lastScanAt) syncScan(a, a.findings, a.lastScanAt);
+    setMeta("findings_backfilled", new Date().toISOString());
   }
 }
 

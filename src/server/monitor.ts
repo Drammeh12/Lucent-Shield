@@ -6,7 +6,8 @@
 
 import { store, type Asset } from "./store.ts";
 import { scanOptionsFor, isAdminUser } from "./access.ts";
-import { entitlement, monitorActive } from "./plans.ts";
+import { entitlement, monitorActive, scanBlocked } from "./plans.ts";
+import { record } from "./ledger.ts";
 import { runScan, type Shield } from "../engine.ts";
 
 const INTERVAL_MIN = Math.max(5, Number(process.env.LUCENT_SCAN_INTERVAL_MIN) || 360);
@@ -56,8 +57,9 @@ export function summary(a: Asset): string {
 function isAdminOwned(asset: Asset): boolean {
   return !!asset.ownerId && scanOptionsFor(asset.ownerId).admin === true;
 }
+const ownerIsAdmin = (a: Asset) => !!a.ownerId && isAdminUser(store.user(a.ownerId));
 
-async function scanOne(asset: Asset): Promise<void> {
+async function scanOne(asset: Asset, queued = false): Promise<void> {
   const beforeShield = asset.shield;
   const beforeHighCrit = asset.counts.critical + asset.counts.high;
 
@@ -70,7 +72,8 @@ async function scanOne(asset: Asset): Promise<void> {
     store.endScan(asset.id);
   }
   if (!updated) return;
-  if (updated.ownerId) store.addEvent({ ownerId: updated.ownerId, assetId: updated.id, assetName: updated.name, type: "autoscan", shield: updated.shield, text: `Monitoring check of ${updated.name}: ${summary(updated)}` });
+  if (updated.orgId) store.addEvent({ orgId: updated.orgId, assetId: updated.id, assetName: updated.name, type: "autoscan", shield: updated.shield, text: `${queued ? "First assessment" : "Monitoring check"} of ${updated.name}: ${summary(updated)}` });
+  record({ action: "assessment.completed", orgId: updated.orgId, target: updated.target, detail: { asset: updated.id, trigger: queued ? "queued after Bash Cloud deployment" : "monitoring", counts: updated.counts, state: updated.shield } });
 
   const afterHighCrit = updated.counts.critical + updated.counts.high;
   const worse = RANK[updated.shield] > RANK[beforeShield] || afterHighCrit > beforeHighCrit;
@@ -81,11 +84,11 @@ async function scanOne(asset: Asset): Promise<void> {
 
   if (worse) {
     const msg = `🔓 Lucent Shield: "${updated.name}" is now ${updated.shield.toUpperCase()}: ${updated.counts.critical} critical, ${updated.counts.high} high, ${updated.counts.medium} medium.`;
-    store.addAlert({ ownerId: updated.ownerId, assetId: updated.id, assetName: updated.name, type: afterHighCrit > beforeHighCrit && RANK[updated.shield] === RANK[beforeShield] ? "new-issues" : "worsened", message: msg });
+    store.addAlert({ orgId: updated.orgId, assetId: updated.id, assetName: updated.name, type: afterHighCrit > beforeHighCrit && RANK[updated.shield] === RANK[beforeShield] ? "new-issues" : "worsened", message: msg });
     if (isAdminOwned(updated)) await dispatch(msg, { asset: updated.name, shield: updated.shield });
   } else if (recovered) {
     const msg = `🔒 Lucent Shield: "${updated.name}" has no critical or high issues again.`;
-    store.addAlert({ ownerId: updated.ownerId, assetId: updated.id, assetName: updated.name, type: "recovered", message: msg });
+    store.addAlert({ orgId: updated.orgId, assetId: updated.id, assetName: updated.name, type: "recovered", message: msg });
     if (isAdminOwned(updated)) await dispatch(msg, { asset: updated.name, shield: updated.shield });
   }
 }
@@ -94,14 +97,34 @@ async function tick(): Promise<void> {
   if (running) return;
   running = true;
   try {
-    // A free account's day of monitoring is over: pause it and say so.
-    for (const a of store.list().filter((x) => x.monitor && x.ownerId)) {
-      const owner = store.user(a.ownerId!);
-      if (!owner || monitorActive(entitlement(owner, isAdminUser(owner)))) continue;
+    // An organisation whose trial or plan ended without monitoring: pause it and say so. Results are kept.
+    for (const a of store.list().filter((x) => x.monitor && x.orgId)) {
+      const org = store.org(a.orgId!);
+      if (!org || monitorActive(entitlement(org, ownerIsAdmin(a)))) continue;
       store.setMonitor(a.id, false);
-      store.addEvent({ ownerId: owner.id, assetId: a.id, assetName: a.name, type: "protect-off", text: `Monitoring of ${a.name} paused: the free day ended. Choose a plan to keep it monitored.` });
+      store.addEvent({ orgId: org.id, assetId: a.id, assetName: a.name, type: "protect-off", text: `Monitoring of ${a.name} paused: the trial or plan ended. Your findings and reports are kept. Choose a plan to keep it monitored.` });
+      record({ action: "monitoring.paused", orgId: org.id, target: a.target, detail: { asset: a.id, reason: "trial or plan ended" } });
     }
-    const due = store.list().filter(dueForScan).slice(0, MAX_PER_TICK);
+    // First assessments queued by Bash Cloud deployments run first.
+    const queued = store.list().filter((a) => a.scanQueued && a.verified && a.authorized && a.orgId).slice(0, MAX_PER_TICK);
+    for (const asset of queued) {
+      const org = store.org(asset.orgId!)!;
+      const ent = entitlement(org, ownerIsAdmin(asset));
+      const over = scanBlocked(ent);
+      if (over) {
+        store.updateAsset(asset.id, (x) => { x.scanQueued = false; });
+        store.addEvent({ orgId: org.id, assetId: asset.id, assetName: asset.name, type: "scan", text: `${asset.name} was not assessed: ${over}` });
+        continue;
+      }
+      try {
+        await scanOne(asset, true);
+        if (ent.period !== "none") store.countScan(org.id, ent.period);
+      } catch (err) {
+        store.updateAsset(asset.id, (x) => { x.scanQueued = false; });
+        console.error(`monitor: first assessment of ${asset.name} failed:`, err instanceof Error ? err.message : err);
+      }
+    }
+    const due = store.list().filter(dueForScan).filter((a) => !a.scanQueued).slice(0, MAX_PER_TICK);
     for (const asset of due) {
       try {
         await scanOne(asset);

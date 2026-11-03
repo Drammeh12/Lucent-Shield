@@ -9,6 +9,14 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { AddressInfo } from "node:net";
 import { codeFor, stepAt } from "../src/server/totp.ts";
+import { DatabaseSync } from "node:sqlite";
+
+/** Reads (or changes) the server's database directly, as an attacker with disk access could. */
+function q(sql: string, ...args: any[]): any[] {
+  const db = new DatabaseSync(join(dataDir, "lucent.db"));
+  try { db.exec("PRAGMA busy_timeout = 5000"); const st = db.prepare(sql); return /^\s*select/i.test(sql) ? st.all(...args) : [st.run(...args)]; } finally { db.close(); }
+}
+const authLog = () => q("SELECT doc FROM authorizations ORDER BY id DESC").map((r) => JSON.parse(r.doc));
 
 const ADMIN_EMAIL = "owner@example.com";
 const ADMIN_PASSWORD = "Admin-Staple-Lantern-4";
@@ -111,8 +119,8 @@ test("creating an account signs you in with a secure session cookie", async () =
   assert.equal((await signup({ ...ALICE, name: "Alice again" })).status, 409, "one account per email");
   bob = (await signup(BOB)).cookie;
   // The stored file holds a hash, never the password.
-  const users = readFileSync(join(dataDir, "users.json"), "utf8");
-  assert.ok(!users.includes(ALICE.password));
+  const users = JSON.stringify(q("SELECT * FROM users"));
+  assert.ok(users.includes(ALICE.email) && !users.includes(ALICE.password));
 });
 
 test("the admin account is created with the admin email and admin password", async () => {
@@ -172,7 +180,7 @@ test("every scan needs explicit authorisation, recorded in the audit log with wh
   assert.equal((await call(`/api/assets/${id}/scan`, { method: "POST", body: {} })).status, 403);
   const ok = await call(`/api/assets/${id}/scan`, { method: "POST", body: { authorized: true } });
   assert.equal(ok.status, 200);
-  const log = JSON.parse(readFileSync(join(dataDir, "authorizations.json"), "utf8"));
+  const log = authLog();
   assert.equal(log[0].assetId, id);
   assert.equal(log[0].email, ADMIN_EMAIL);
   assert.ok(log[0].at);
@@ -197,7 +205,7 @@ test("forensics needs a legal attestation and a reference", async () => {
   assert.equal((await call(`/api/assets/${id}/scan`, { method: "POST", body: { authorized: true } })).status, 403);
   assert.equal((await call(`/api/assets/${id}/scan`, { method: "POST", body: { authorized: true, legal: true, reference: "  " } })).status, 403);
   assert.equal((await call(`/api/assets/${id}/scan`, { method: "POST", body: { authorized: true, legal: true, reference: "WARRANT-2026-014" } })).status, 200);
-  const log = JSON.parse(readFileSync(join(dataDir, "authorizations.json"), "utf8"));
+  const log = authLog();
   assert.equal(log[0].reference, "WARRANT-2026-014");
 });
 
@@ -209,7 +217,7 @@ test("protect needs a scan first, proven ownership, and its own recorded permiss
   const on = await call(`/api/assets/${code.id}/monitor`, { method: "POST", body: { on: true, authorized: true } });
   assert.equal(on.status, 200);
   assert.equal(on.data.asset.monitor, true);
-  const log = JSON.parse(readFileSync(join(dataDir, "authorizations.json"), "utf8"));
+  const log = authLog();
   assert.equal(log[0].reference, "Continuous monitoring (Monitor)");
 
   // An unverified website can never be protected (so it is never scanned in the background).
@@ -227,10 +235,7 @@ test("protect needs a scan first, proven ownership, and its own recorded permiss
 test("the same asset cannot be scanned twice at once", async () => {
   // Mark a website as verified directly in storage, then race two scans.
   const add = await call("/api/assets", { method: "POST", body: { name: "slow", kind: "web", target: slowUrl, authorized: true } });
-  const file = join(dataDir, "assets.json");
-  const assets = JSON.parse(readFileSync(file, "utf8"));
-  assets.find((a: any) => a.id === add.data.asset.id).verified = true;
-  writeFileSync(file, JSON.stringify(assets));
+  q("UPDATE assets SET doc = json_set(doc, '$.verified', json('true')) WHERE id = ?", add.data.asset.id);
   const first = call(`/api/assets/${add.data.asset.id}/scan`, { method: "POST", body: { authorized: true } });
   await new Promise((r) => setTimeout(r, 200));
   const second = await call(`/api/assets/${add.data.asset.id}/scan`, { method: "POST", body: { authorized: true } });
@@ -238,10 +243,20 @@ test("the same asset cannot be scanned twice at once", async () => {
   assert.equal((await first).status, 200);
 });
 
-test("a damaged data file is kept aside, never silently wiped", async () => {
-  writeFileSync(join(dataDir, "alerts.json"), "{ broken");
-  assert.equal((await call("/api/alerts")).status, 200);
-  assert.ok(readdirSync(dataDir).some((f) => f.startsWith("alerts.json.corrupt-")));
+test("the Trust Ledger refuses changes at the database level, and a forced change is detected", async () => {
+  const entries = (await call("/api/v1/ledger")).data.entries;
+  assert.ok(entries.some((e: any) => e.action === "authorization.granted"), "scans are in the ledger");
+  assert.throws(() => q("UPDATE ledger SET action = 'nothing' WHERE seq = 1"), /append-only/);
+  assert.throws(() => q("DELETE FROM ledger WHERE seq = 1"), /append-only/);
+  assert.equal((await call("/api/v1/ledger/verify", { method: "POST" })).data.ok, true);
+  // Someone with the database file drops the guard and rewrites history: it shows.
+  const db = new DatabaseSync(join(dataDir, "lucent.db"));
+  db.exec("DROP TRIGGER ledger_no_update; UPDATE ledger SET target = 'rewritten' WHERE seq = 2; CREATE TRIGGER ledger_no_update BEFORE UPDATE ON ledger BEGIN SELECT RAISE(ABORT, 'the ledger is append-only'); END;");
+  db.close();
+  const v = (await call("/api/v1/ledger/verify", { method: "POST" })).data;
+  assert.equal(v.ok, false);
+  assert.equal(v.brokenAt, 2);
+  assert.match(v.problem, /changed after it was written/);
 });
 
 test("the assessment report carries the scan's authorization", async () => {
@@ -270,7 +285,7 @@ test("owners who cannot change files or DNS can ask a person; only the admin app
   assert.ok(o.data.verifyRequests.some((v: any) => v.id === site.id && v.contact === "+234 800 000 0000"));
   assert.equal((await call(`/api/admin/verify/${site.id}`, { method: "POST", body: { approve: true } })).status, 200);
   assert.equal((await call(`/api/assets/${site.id}`, { headers: { cookie: alice } })).data.asset.verified, true);
-  const log = JSON.parse(readFileSync(join(dataDir, "authorizations.json"), "utf8"));
+  const log = authLog();
   assert.equal(log[0].reference, "Ownership approved on manual review");
   assert.equal(log[0].email, ADMIN_EMAIL);
 });
@@ -345,10 +360,8 @@ test("an account can delete itself and everything it owns", async () => {
   assert.equal(del.status, 200);
   assert.equal((await call("/api/assets", { headers: h })).status, 401, "the session ends");
   assert.equal((await call("/api/login", { method: "POST", body: { email: BOB.email, password: BOB.password }, auth: false })).status, 401, "the account is gone");
-  const users = JSON.parse(readFileSync(join(dataDir, "users.json"), "utf8"));
-  assert.ok(!users.some((u: any) => u.email === BOB.email));
-  const assets = JSON.parse(readFileSync(join(dataDir, "assets.json"), "utf8"));
-  assert.ok(!assets.some((a: any) => a.id === site.id), "its assets are deleted");
+  assert.equal(q("SELECT 1 FROM users WHERE email = ?", BOB.email).length, 0);
+  assert.equal(q("SELECT 1 FROM assets WHERE id = ?", site.id).length, 0, "its assets are deleted");
 });
 
 test("logging out ends the session for real (the old cookie stops working)", async () => {

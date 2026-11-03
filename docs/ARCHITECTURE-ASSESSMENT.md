@@ -1,0 +1,72 @@
+# Lucent Shield: architecture assessment and roadmap
+
+Written for version 0.20 (November 2026), against the "Master Product Architecture" directive.
+
+## 1. What was inspected
+
+| Area | Before 0.20 | Assessment |
+|---|---|---|
+| Runtime | Node.js 22 + TypeScript run by `tsx`, no framework, no build step | Sound and small. Kept. |
+| HTTP server | One 740-line `server.ts` with every route | Too much in one file. Split by job (see 3). |
+| Storage | JSON files rewritten whole on every change (`users.json`, `assets.json`, ...) | Not safe under concurrent writes; no constraints; whole-file rewrites do not scale. Replaced. |
+| Accounts | Email + scrypt password, mandatory TOTP two-step login, recovery codes, lockout | Good. Kept unchanged. |
+| Tenancy | Each asset belonged to one user (`ownerId`) | No teams, no roles. Replaced by organisations. |
+| Audit | `authorizations.json` (who allowed each scan) and `logins.json` | Useful but editable and unchained. Kept, and a tamper-evident ledger was added beside it. |
+| Scanning engine | Own white-box (secrets, taint analysis, dependency audit against OSV), black-box web checks, forensics; benchmark 104/104, 0 false alarms | The strongest part. Untouched. |
+| Monitoring | Background re-scans, alerts, webhook | Kept; made organisation-aware. |
+| Billing | Per-user free tier and three paid plans, no payment provider | Replaced by an organisation-level entitlement engine with trials and editions. |
+| Bash Cloud link | Lucent Shield asked Bash Cloud "is this host yours?" | Kept, and real single sign-on and signed deployment events were added. |
+| Frontend | Vanilla JS single page, strict CSP, no build | Kept. New pages added as a separate module. |
+| Deployment | Dockerfile, data on a mounted disk at `/data` | Unchanged and compatible: the database file lives on the same disk. |
+
+## 2. Gap analysis against the directive
+
+| Directive area | State after 0.20 |
+|---|---|
+| Database with migrations and constraints | Done (SQLite, numbered migrations, foreign keys, unique keys, append-only triggers). PostgreSQL-ready SQL. |
+| Organisations, RBAC, tenant isolation | Done: five roles, server-side checks on every route, isolation tested by changing ids. Business units and departments: not yet (one level of organisation). |
+| Trust Ledger (hash chain, signed checkpoints, exports) | Done. |
+| BashCloud single sign-on, signed deployment events, automatic registration, trial | Done. |
+| Trials and editions engine (backend-enforced, discounts, annual billing) | Done. Payment provider (Paystack) not connected yet: the platform admin switches plans on after payment. |
+| God-Eye: application inventory, vulnerability assessment | Inventory of apps, sites and repositories with hosting and deployment details; assessment engine existed. Cloud resource discovery (AWS, Azure, GCP), containers, topology: not built. |
+| Detective (correlation, AI explanations) | Not built. Plain-language explanations exist and are deterministic (no AI). |
+| Virtual Lab, Self-Healer, Sentinel, Fortress, Continuity, Command | Not built. |
+| Governance and policy centre, change management, compliance mapping | Not built. |
+| Security and Trust Centre | Done (`/trust`), listing only verified claims. |
+| SDKs, agents, mTLS, external cloud gateway | Not built. |
+| Next.js / Fastify / Postgres / Redis stack | Deliberately not adopted yet (see 4). |
+
+## 3. How the code is organised now
+
+```
+src/server/
+  server.ts        wiring only: static pages, then the route modules in order
+  http.ts          JSON responses, body reading, cookies, client address, rate limiter
+  db.ts            the SQLite database, migrations, one-time import of the old JSON files
+  store.ts         every query; each one that reads organisation data takes the organisation id
+  ledger.ts        Trust Ledger: append, verify, checkpoint, export
+  plans.ts         editions, trials, prices, limits (the only place that decides what is allowed)
+  access.ts        roles and permissions
+  sessions.ts      sessions, two-step tickets, Bash Cloud link tickets
+  bashcloud.ts     Bash Cloud signed-message verification, app registration
+  monitor.ts       background re-scans and queued first assessments
+  routes/          auth, assets, orgs, ledger, integrations, admin
+```
+
+## 4. Decisions, and why
+
+- **SQLite now, PostgreSQL later.** SQLite runs in the same process, needs nothing set up, and already powers Bash Cloud. Queries are plain SQL with a JSON `doc` column for details, so moving to PostgreSQL (with `jsonb`) is a driver change plus the migrations, not a rewrite. Move when one server is no longer enough, or when a customer needs a managed database.
+- **No framework change yet.** Rewriting the working UI in Next.js and the server in Fastify would have spent the whole stage on moving code instead of adding capability. The modules above are framework-independent; Fastify can take them route by route.
+- **Two-step login stays compulsory** for everyone (decided by the founder), including people who arrive through Bash Cloud.
+- **Ed25519 signatures between Bash Cloud and Lucent Shield**, not a shared secret: Lucent Shield holds only a public key, so a leak on its side cannot be used to forge Bash Cloud messages.
+- **Trials once per person**, keyed by a hash of the email and the Bash Cloud account id, recorded in a table that survives account deletion.
+
+## 5. Roadmap (in order)
+
+1. **Payments.** Paystack checkout and webhook for Lucent Shield editions, reusing the entitlement engine and its server-side prices.
+2. **Applications and findings as first-class records.** Findings in their own table with status (open, accepted, fixed), owner and history, so remediation can be tracked and measured (time to fix).
+3. **Detective, deterministic first.** Correlate Bash Cloud shield events (blocked attacks), deployments, crashes and scan changes into incidents with evidence and a timeline. AI explanations later, behind a policy switch, never deciding on their own that an attack happened.
+4. **Self-Healer, starting with Bash Cloud.** Policy engine with the four risk levels and a kill switch; first actions are reversible ones Bash Cloud already supports (restart, roll back to the previous deployment), each needing approval by default.
+5. **Compliance evidence.** Control library (ISO 27001, SOC 2, NIST CSF, NDPA for Nigeria) mapped to evidence the platform already produces (ledger, two-step login, scans). Never a "compliant" badge.
+6. **Departments and delegated administration**, then the Sovereign installation guide (own servers, no outside calls, local key management).
+7. **External cloud integrations** (read-only roles), the Docker agent, SDKs.

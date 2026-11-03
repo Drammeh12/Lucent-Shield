@@ -1,0 +1,203 @@
+/**
+ * The Lucent Shield database: one SQLite file in the data directory (a Bash
+ * Cloud disk, or ./data locally), opened with Node's built-in driver.
+ *
+ * Schema changes are numbered migrations, each run once and recorded in
+ * schema_migrations. Key columns (ids, organisation, owner, email, time) are
+ * real columns with constraints; the remaining details of a record live in a
+ * JSON "doc" column so features can grow without a migration for every field.
+ * The SQL is kept portable so the same tables can move to PostgreSQL.
+ *
+ * On first start after upgrading from the JSON-file store, every JSON file is
+ * imported and then moved to data/json-backup-<date>/, never deleted.
+ */
+import { DatabaseSync } from "node:sqlite";
+import { existsSync, mkdirSync, readFileSync, renameSync, readdirSync } from "node:fs";
+import { join, resolve } from "node:path";
+import { randomUUID } from "node:crypto";
+
+export const DATA_DIR = resolve(process.env.LUCENT_DATA_DIR ?? "data");
+if (!existsSync(DATA_DIR)) mkdirSync(DATA_DIR, { recursive: true });
+
+export const db = new DatabaseSync(join(DATA_DIR, "lucent.db"));
+db.exec("PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;");
+
+const ROLES = "'owner','admin','security','auditor','viewer'";
+
+/** Numbered migrations. Never edit one that has shipped: add a new one. */
+const MIGRATIONS: string[] = [
+  // 1: the core model.
+  `CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+   CREATE TABLE users (
+     id TEXT PRIMARY KEY, email TEXT NOT NULL UNIQUE, created_at TEXT NOT NULL, doc TEXT NOT NULL
+   );
+   CREATE TABLE orgs (
+     id TEXT PRIMARY KEY, name TEXT NOT NULL, kind TEXT NOT NULL CHECK (kind IN ('personal','team')),
+     created_by TEXT REFERENCES users(id) ON DELETE SET NULL, created_at TEXT NOT NULL, doc TEXT NOT NULL
+   );
+   CREATE TABLE memberships (
+     org_id TEXT NOT NULL REFERENCES orgs(id) ON DELETE CASCADE,
+     user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+     role TEXT NOT NULL CHECK (role IN (${ROLES})), created_at TEXT NOT NULL,
+     PRIMARY KEY (org_id, user_id)
+   );
+   CREATE INDEX memberships_user ON memberships(user_id);
+   CREATE TABLE invites (
+     id TEXT PRIMARY KEY, org_id TEXT NOT NULL REFERENCES orgs(id) ON DELETE CASCADE, email TEXT NOT NULL,
+     role TEXT NOT NULL CHECK (role IN (${ROLES})), invited_by TEXT, created_at TEXT NOT NULL,
+     UNIQUE (org_id, email)
+   );
+   CREATE TABLE assets (
+     id TEXT PRIMARY KEY, org_id TEXT REFERENCES orgs(id) ON DELETE CASCADE, owner_id TEXT,
+     created_at TEXT NOT NULL, doc TEXT NOT NULL
+   );
+   CREATE INDEX assets_org ON assets(org_id);
+   CREATE TABLE alerts (
+     id TEXT PRIMARY KEY, org_id TEXT REFERENCES orgs(id) ON DELETE CASCADE, asset_id TEXT,
+     at TEXT NOT NULL, read INTEGER NOT NULL DEFAULT 0, doc TEXT NOT NULL
+   );
+   CREATE INDEX alerts_org ON alerts(org_id, at);
+   CREATE TABLE events (
+     id TEXT PRIMARY KEY, org_id TEXT REFERENCES orgs(id) ON DELETE CASCADE, at TEXT NOT NULL, doc TEXT NOT NULL
+   );
+   CREATE INDEX events_org ON events(org_id, at);
+   CREATE TABLE authorizations (
+     id INTEGER PRIMARY KEY AUTOINCREMENT, at TEXT NOT NULL, org_id TEXT, asset_id TEXT, doc TEXT NOT NULL
+   );
+   CREATE TABLE logins (id INTEGER PRIMARY KEY AUTOINCREMENT, at TEXT NOT NULL, doc TEXT NOT NULL);`,
+
+  // 2: the Trust Ledger. Append-only: the database itself refuses updates and deletes.
+  `CREATE TABLE ledger (
+     seq INTEGER PRIMARY KEY, at TEXT NOT NULL, org_id TEXT, actor_id TEXT, actor_email TEXT,
+     action TEXT NOT NULL, target TEXT, detail TEXT NOT NULL, ip TEXT,
+     prev_hash TEXT NOT NULL, hash TEXT NOT NULL UNIQUE
+   );
+   CREATE INDEX ledger_org ON ledger(org_id, seq);
+   CREATE TRIGGER ledger_no_update BEFORE UPDATE ON ledger BEGIN SELECT RAISE(ABORT, 'the ledger is append-only'); END;
+   CREATE TRIGGER ledger_no_delete BEFORE DELETE ON ledger BEGIN SELECT RAISE(ABORT, 'the ledger is append-only'); END;
+   CREATE TABLE ledger_checkpoints (seq INTEGER PRIMARY KEY, at TEXT NOT NULL, hash TEXT NOT NULL, signature TEXT NOT NULL);
+   CREATE TRIGGER checkpoints_no_update BEFORE UPDATE ON ledger_checkpoints BEGIN SELECT RAISE(ABORT, 'checkpoints are append-only'); END;
+   CREATE TRIGGER checkpoints_no_delete BEFORE DELETE ON ledger_checkpoints BEGIN SELECT RAISE(ABORT, 'checkpoints are append-only'); END;`,
+
+  // 3: trials (one per person, whatever happens to their accounts) and Bash Cloud.
+  `CREATE TABLE trial_grants (identity TEXT PRIMARY KEY, kind TEXT NOT NULL, org_id TEXT, granted_at TEXT NOT NULL);
+   CREATE TABLE identities (
+     provider TEXT NOT NULL, subject TEXT NOT NULL, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+     linked_at TEXT NOT NULL, PRIMARY KEY (provider, subject)
+   );
+   CREATE TABLE integration_events (
+     id TEXT PRIMARY KEY, provider TEXT NOT NULL, type TEXT NOT NULL, subject TEXT, received_at TEXT NOT NULL,
+     status TEXT NOT NULL CHECK (status IN ('done','pending','ignored')), doc TEXT NOT NULL
+   );
+   CREATE INDEX integration_pending ON integration_events(provider, subject, status);
+   CREATE TABLE hosted_apps (
+     provider TEXT NOT NULL, external_id TEXT NOT NULL, org_id TEXT NOT NULL REFERENCES orgs(id) ON DELETE CASCADE,
+     asset_id TEXT NOT NULL UNIQUE REFERENCES assets(id) ON DELETE CASCADE, doc TEXT NOT NULL,
+     PRIMARY KEY (provider, external_id, org_id)
+   );`,
+];
+
+function migrate(): void {
+  db.exec("CREATE TABLE IF NOT EXISTS schema_migrations (version INTEGER PRIMARY KEY, applied_at TEXT NOT NULL)");
+  const done = new Set((db.prepare("SELECT version FROM schema_migrations").all() as { version: number }[]).map((r) => r.version));
+  MIGRATIONS.forEach((sql, i) => {
+    const version = i + 1;
+    if (done.has(version)) return;
+    tx(() => {
+      db.exec(sql);
+      db.prepare("INSERT INTO schema_migrations (version, applied_at) VALUES (?, ?)").run(version, new Date().toISOString());
+    });
+  });
+}
+
+/** Runs fn in one transaction: all of it happens, or none of it. */
+export function tx<T>(fn: () => T): T {
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    const out = fn();
+    db.exec("COMMIT");
+    return out;
+  } catch (err) {
+    db.exec("ROLLBACK");
+    throw err;
+  }
+}
+
+export const getMeta = (key: string): string | undefined => (db.prepare("SELECT value FROM meta WHERE key = ?").get(key) as { value: string } | undefined)?.value;
+export const setMeta = (key: string, value: string): void => { db.prepare("INSERT INTO meta (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").run(key, value); };
+
+/** Rows with a JSON doc come back as their doc. */
+export const parse = <T>(row: { doc: string } | undefined): T | undefined => (row ? (JSON.parse(row.doc) as T) : undefined);
+export const parseAll = <T>(rows: unknown[]): T[] => (rows as { doc: string }[]).map((r) => JSON.parse(r.doc) as T);
+
+const JSON_FILES = ["users.json", "assets.json", "alerts.json", "events.json", "authorizations.json", "logins.json", "meta.json"];
+
+function readOld<T>(name: string, fallback: T): T {
+  const p = join(DATA_DIR, name);
+  if (!existsSync(p)) return fallback;
+  try { return JSON.parse(readFileSync(p, "utf8")) as T; } catch { return fallback; }
+}
+
+/**
+ * Imports the JSON-file store (versions before 0.20) into the database, once.
+ * Every person gets a personal organisation that owns their assets, alerts and
+ * activity. Returns what was imported, for the ledger's first entry.
+ */
+function importJson(): Record<string, number> | null {
+  if (getMeta("json_imported")) return null;
+  const present = JSON_FILES.filter((f) => existsSync(join(DATA_DIR, f)));
+  if (!present.length) { setMeta("json_imported", new Date().toISOString()); return null; }
+  const users = readOld<any[]>("users.json", []);
+  const assets = readOld<any[]>("assets.json", []);
+  const alerts = readOld<any[]>("alerts.json", []);
+  const events = readOld<any[]>("events.json", []);
+  const auths = readOld<any[]>("authorizations.json", []);
+  const logins = readOld<any[]>("logins.json", []);
+  const meta = readOld<{ scans?: number }>("meta.json", {});
+  const orgOf = new Map<string, string>();
+  const now = new Date().toISOString();
+  tx(() => {
+    for (const u of users) {
+      const { plan, bashCloud, usage, freeMonitorAt, ...doc } = u;
+      db.prepare("INSERT INTO users (id, email, created_at, doc) VALUES (?, ?, ?, ?)").run(u.id, u.email, u.createdAt, JSON.stringify(doc));
+      const orgId = randomUUID();
+      orgOf.set(u.id, orgId);
+      // A paid plan carries over under its new edition name.
+      const edition = plan ? ({ solo: "starter", team: "professional", business: "business" } as Record<string, string>)[plan.code] : undefined;
+      const orgDoc = { plan: edition ? { edition, cycle: "monthly", paidUntil: plan.paidUntil } : undefined, bashCloud };
+      db.prepare("INSERT INTO orgs (id, name, kind, created_by, created_at, doc) VALUES (?, ?, 'personal', ?, ?, ?)").run(orgId, `${u.name || u.email}'s workspace`, u.id, u.createdAt, JSON.stringify(orgDoc));
+      db.prepare("INSERT INTO memberships (org_id, user_id, role, created_at) VALUES (?, ?, 'owner', ?)").run(orgId, u.id, now);
+    }
+    for (const a of assets) {
+      const orgId = a.ownerId ? orgOf.get(a.ownerId) ?? null : null;
+      db.prepare("INSERT INTO assets (id, org_id, owner_id, created_at, doc) VALUES (?, ?, ?, ?, ?)").run(a.id, orgId, a.ownerId ?? null, a.createdAt, JSON.stringify({ ...a, orgId }));
+    }
+    for (const a of alerts) {
+      const orgId = a.ownerId ? orgOf.get(a.ownerId) ?? null : null;
+      db.prepare("INSERT INTO alerts (id, org_id, asset_id, at, read, doc) VALUES (?, ?, ?, ?, ?, ?)").run(a.id, orgId, a.assetId, a.at, a.read ? 1 : 0, JSON.stringify({ ...a, orgId }));
+    }
+    for (const e of events) {
+      const orgId = orgOf.get(e.ownerId) ?? null;
+      if (!orgId) continue;
+      db.prepare("INSERT INTO events (id, org_id, at, doc) VALUES (?, ?, ?, ?)").run(e.id, orgId, e.at, JSON.stringify({ ...e, orgId }));
+    }
+    for (const a of [...auths].reverse()) {
+      db.prepare("INSERT INTO authorizations (at, org_id, asset_id, doc) VALUES (?, ?, ?, ?)").run(a.at, a.userId ? orgOf.get(a.userId) ?? null : null, a.assetId ?? null, JSON.stringify(a));
+    }
+    for (const l of [...logins].reverse()) db.prepare("INSERT INTO logins (at, doc) VALUES (?, ?)").run(l.at, JSON.stringify(l));
+    setMeta("scans", String(meta.scans ?? 0));
+    setMeta("json_imported", now);
+  });
+  // Keep the old files, out of the way.
+  const backup = join(DATA_DIR, `json-backup-${now.slice(0, 10)}`);
+  mkdirSync(backup, { recursive: true });
+  for (const f of present) { try { renameSync(join(DATA_DIR, f), join(backup, f)); } catch { /* left in place */ } }
+  return { users: users.length, assets: assets.length, alerts: alerts.length, events: events.length, authorizations: auths.length, logins: logins.length };
+}
+
+migrate();
+/** Set when this start imported the old JSON files (the ledger records it). */
+export const IMPORTED = importJson();
+
+/** True if anything is left over from the JSON store (for the admin to see). */
+export const jsonBackups = (): string[] => readdirSync(DATA_DIR).filter((f) => f.startsWith("json-backup-"));

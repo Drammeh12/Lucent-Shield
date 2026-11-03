@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Security and Trust · Lucent Shield</title>
+<meta name="description" content="How Lucent Shield protects your data, what it does and does not do, and how to report a vulnerability.">
+<style>
+  :root{--bg:#060a12;--panel:#0d1424;--line:#192441;--text:#e7edf8;--muted:#8293b4;--blue:#3b82f6;--cyan:#22d3ee;--green:#2fe6a6}
+  *{box-sizing:border-box}
+  html,body{margin:0}
+  body{background:radial-gradient(1100px 650px at 75% -8%,#0c1a2e 0,transparent 55%),var(--bg);color:var(--text);font:16px/1.65 -apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;-webkit-font-smoothing:antialiased}
+  .wrap{max-width:760px;margin:0 auto;padding:40px 22px 70px}
+  .top{display:flex;align-items:center;gap:13px;margin-bottom:34px}
+  .top img{width:46px;height:46px;border-radius:12px}
+  .top .n b{font-size:19px;letter-spacing:.3px;display:block;line-height:1.1}
+  .top .n span{font-size:11px;letter-spacing:3px;color:var(--muted)}
+  h1{font-size:34px;letter-spacing:-.5px;margin:0 0 6px}
+  .tag{color:var(--cyan);font-weight:600;margin:0 0 30px}
+  h2{font-size:20px;margin:34px 0 10px}
+  p{color:#c3cee4;margin:0 0 15px}
+  .lead{font-size:18px;color:#d6deef}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:20px 22px;margin:18px 0}
+  .card h3{margin:0 0 6px;font-size:16px;color:#fff}
+  .card p{margin:0;font-size:14.5px;color:var(--muted)}
+  .grid{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+  a.btn{display:inline-block;background:linear-gradient(90deg,var(--blue),#1e40af);color:#fff;font-weight:600;text-decoration:none;padding:12px 22px;border-radius:12px;margin-top:8px}
+  footer{border-top:1px solid var(--line);margin-top:50px;padding-top:22px;color:var(--muted);font-size:13px;display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center}
+  footer a{color:var(--muted);text-decoration:none}
+  footer a:hover{color:var(--text)}
+  footer .sp{flex:1}
+  code{font:13px ui-monospace,Menlo,monospace;color:var(--green,#2fe6a6)}
+  @media(max-width:620px){.grid{grid-template-columns:1fr}h1{font-size:28px}}
+  ul{color:#c3cee4;padding-left:20px;margin:0 0 15px} li{margin:4px 0}
+  .note{border-left:3px solid var(--cyan);padding:10px 14px;background:var(--panel);border-radius:8px;color:var(--muted);font-size:14.5px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="top">
+    <img src="/logo.png" alt="Lucent Shield">
+    <div class="n"><b>Lucent Shield</b><span>SECURITY AND TRUST</span></div>
+  </div>
+
+  <h1>Security and Trust Centre</h1>
+  <p class="tag">What we do to protect you, stated exactly.</p>
+  <p class="lead">A security product has to hold itself to a higher standard than the products it checks. This page lists what Lucent Shield does today, in its own code. It does not list certifications, audits or penetration tests we have not had, because we have not had them yet.</p>
+
+  <h2>Signing in</h2>
+  <ul>
+    <li>Two-step login with an authenticator app is required on every account before anything else can be used. Each code works once; recovery codes are stored only as hashes.</li>
+    <li>Passwords are stored as scrypt hashes with a random salt per account. The password itself is never stored or logged.</li>
+    <li>Repeated wrong passwords or codes lock the address out for 15 minutes.</li>
+    <li>Sessions are in a cookie that scripts cannot read (HttpOnly, SameSite, and Secure over HTTPS). Logging out ends the session on the server.</li>
+    <li>Bash Cloud customers can sign in from Bash Cloud. No password or password hash is ever passed between the two products: Bash Cloud sends a signed message (Ed25519) that is valid for at most 5 minutes and works once. An existing Lucent Shield account is only linked after its owner logs in with its own password.</li>
+  </ul>
+
+  <h2>Who can see what</h2>
+  <ul>
+    <li>Everything belongs to an organisation. Every request is checked against the person's role in it (owner, admin, security, auditor, viewer), on the server. Hiding a button is never the only protection.</li>
+    <li>An asset of another organisation answers exactly like one that does not exist, so ids cannot be guessed or probed. This is covered by automated tests.</li>
+    <li>Nobody can change their own role, and an organisation always keeps at least one owner.</li>
+  </ul>
+
+  <h2>Assessing only what you own</h2>
+  <ul>
+    <li>A website is assessed only after its owner proves control of it: a DNS record, a file on the site, a review by our team, or, for apps on Bash Cloud, a signed message from Bash Cloud.</li>
+    <li>Each assessment needs its own permission, recorded with who gave it, when and from which address. Monitoring is a standing permission, recorded the same way, and can be paused at any time.</li>
+    <li>The checks are read-only. Lucent Shield does not exploit, attack or change anything.</li>
+    <li>Private and internal network addresses are refused as targets.</li>
+  </ul>
+
+  <h2>The Trust Ledger</h2>
+  <p>Important actions (sign-ins, permissions, assessments, role and plan changes, report and ledger downloads, Bash Cloud events) are written to the Trust Ledger. The database refuses edits and deletions of its entries. Each entry carries a SHA-256 fingerprint that includes the previous entry's, and the server signs the chain at regular checkpoints with a key kept outside the database. Anyone with the auditor role or above can check its integrity and export it.</p>
+  <p class="note">What this means honestly: the ledger is tamper-evident, not tamper-proof. Someone who controls the whole server could rewrite it together with its key. Exporting the ledger regularly and keeping the copy somewhere else closes that gap: any later difference will show.</p>
+
+  <h2>Your data</h2>
+  <ul>
+    <li>Data is kept in a database on the server's own disk. Traffic between your browser and Lucent Shield is encrypted when the installation runs over HTTPS, as it does on Bash Cloud.</li>
+    <li>Encryption of the database file at rest depends on the disk it is hosted on; Lucent Shield does not add its own layer yet.</li>
+    <li>When a trial or plan ends, nothing is deleted: findings, reports and the ledger stay available, and downloads keep working.</li>
+    <li>Deleting your account deletes your personal workspace and its assets and results. The authorization trail and the Trust Ledger keep their record of what happened, as the evidence that each assessment was permitted.</li>
+    <li>Lucent Shield does not send your data to an outside AI service, and your data is never used to train any model.</li>
+  </ul>
+
+  <h2>The application itself</h2>
+  <ul>
+    <li>Strict security headers on every response: a Content-Security-Policy that blocks inline scripts, HSTS over HTTPS, no framing, no referrer, no access to camera, microphone or location.</li>
+    <li>Changes must come from Lucent Shield's own pages (Origin checks on top of SameSite cookies).</li>
+    <li>On Bash Cloud, Lucent Shield runs behind its own shield, which blocks common attacks before they reach it.</li>
+    <li>Every change is tested by an automated suite that includes access-control, replay and tampering tests.</li>
+  </ul>
+
+  <h2>Shared responsibility</h2>
+  <p>We keep the platform secure. You keep your account secure (your authenticator, recovery codes and who you invite), decide who gets which role, and act on the findings. An assessment shows what our checks found at that time; it is not a guarantee that a site cannot be attacked.</p>
+
+  <h2>Report a vulnerability</h2>
+  <p>If you find a security problem in Lucent Shield or Bash Cloud, please tell us before telling anyone else, and give us reasonable time to fix it. Do not access other people's data, disrupt the service, or run automated attacks against it. We will not take action against anyone who reports in good faith and follows these rules. Contact the Bash Lucent team through the address on the About page.</p>
+
+  <a class="btn" href="/">Open the dashboard</a>
+
+  <footer>
+    <span>Created by Bash Lucent</span>
+    <span class="sp"></span>
+    <a href="/about">About</a>
+    <a href="/trust">Security and Trust</a>
+    <a href="/terms">Terms</a>
+    <a href="/privacy">Privacy</a>
+    <span>© 2026 Bash Lucent</span>
+  </footer>
+</div>
+</body>
+</html>

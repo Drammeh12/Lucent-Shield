@@ -1,0 +1,146 @@
+// Integrations: Bash Cloud (signed deployment events, connecting an app) and
+// the honest state of every other integration.
+import type { IncomingMessage, ServerResponse } from "node:http";
+import { store } from "../store.ts";
+import { json, readText, clientIp, limiter } from "../http.ts";
+import { record } from "../ledger.ts";
+import { entitlement, scanBlocked, monitorBlocked, hostedOnBashCloud } from "../plans.ts";
+import { verifyToken, TokenError, connectionStatus, noteEvent, registerApp, recordStandingPermission, applyDeployEvent, STANDING } from "../bashcloud.ts";
+import { scanOptionsFor } from "../access.ts";
+import { summary } from "../monitor.ts";
+import { runScan } from "../../engine.ts";
+import { audit, need, type Ctx } from "./ctx.ts";
+
+const eventLimit = limiter(600, 60_000);
+
+/** Bash Cloud posts signed deployment events here. No session: the signature is the proof. */
+export async function integrationPublicRoutes(req: IncomingMessage, res: ServerResponse, path: string, method: string): Promise<boolean> {
+  if (path !== "/api/v1/integrations/bashcloud/events" || method !== "POST") return false;
+  const ip = clientIp(req);
+  if (!eventLimit(ip)) { json(res, 429, { error: "Too many events." }); return true; }
+  const raw = (await readText(req, 64 * 1024)).trim();
+  let token = raw;
+  if (raw.startsWith("{")) { try { token = String(JSON.parse(raw).token ?? ""); } catch { token = ""; } }
+  let p;
+  try { p = await verifyToken(token, "event"); }
+  catch (err) {
+    if (err instanceof TokenError) { record({ action: "integration.event-rejected", ip, target: "bashcloud", detail: { reason: err.message } }); json(res, 401, { error: err.message }); return true; }
+    throw err;
+  }
+  noteEvent();
+  const id = `evt:${p.jti}`;
+  const type = p.event?.type ?? "unknown";
+  const userId = store.identity("bashcloud", p.sub);
+  // The same event twice (a retry, or a replay) changes nothing.
+  if (!store.saveEvent({ id, provider: "bashcloud", type, subject: p.sub, status: userId ? "done" : "pending", doc: p })) { json(res, 200, { ok: true, duplicate: true }); return true; }
+  if (type !== "deploy.succeeded") { store.markEvent(id, "ignored"); json(res, 200, { ok: true, ignored: true }); return true; }
+  if (!userId) { json(res, 202, { ok: true, pending: true }); return true; }
+  const user = store.user(userId)!;
+  const org = store.personalOrg(userId);
+  if (!org) { store.markEvent(id, "ignored"); json(res, 200, { ok: true, ignored: true }); return true; }
+  const what = applyDeployEvent(p, user, org);
+  record({ action: "integration.deploy-event", orgId: org.id, target: p.app?.url ?? null, detail: { provider: "bashcloud", event: p.jti, result: what }, ip });
+  json(res, 200, { ok: true, result: what });
+  return true;
+}
+
+/** Deployment events that arrived before the person linked their account are applied once they do. */
+export function applyPending(userId: string): number {
+  const links = store.identitiesOf(userId).filter((i) => i.provider === "bashcloud");
+  const user = store.user(userId);
+  const org = store.personalOrg(userId);
+  if (!user || !org) return 0;
+  let n = 0;
+  for (const l of links) for (const e of store.pendingEvents("bashcloud", l.subject)) {
+    if (e.type === "deploy.succeeded") { applyDeployEvent(e.doc, user, org); n++; }
+    store.markEvent(e.id, "done");
+  }
+  return n;
+}
+
+const CATALOG = [
+  { key: "github", name: "GitHub and GitLab", state: "available", how: "Scan any public repository by its address. Private GitHub repositories: the platform admin can set a read-only token. Pull-request fixes are planned." },
+  { key: "website", name: "Any website", state: "available", how: "Add the address and prove you own it (DNS record, a file, or a review by our team), then scan and monitor it." },
+  { key: "aws", name: "Amazon Web Services", state: "planned", how: "Read-only IAM role for cloud resource discovery. Not built yet." },
+  { key: "azure", name: "Microsoft Azure", state: "planned", how: "Read-only workload identity. Not built yet." },
+  { key: "gcp", name: "Google Cloud", state: "planned", how: "Read-only service account. Not built yet." },
+  { key: "kubernetes", name: "Kubernetes and Docker agent", state: "planned", how: "A restricted agent inside your cluster. Not built yet." },
+  { key: "sdk", name: "SDKs (Node.js, Python, Go, Java)", state: "planned", how: "Application telemetry. Not built yet." },
+];
+
+export async function integrationRoutes(ctx: Ctx): Promise<boolean> {
+  const { res, path, method, org, user, admin, session } = ctx;
+  if (!path.startsWith("/api/v1/integrations")) return false;
+
+  if (path === "/api/v1/integrations" && method === "GET") {
+    const bc = await connectionStatus();
+    const hosted = store.list(org.id).filter((a) => a.provider === "bashcloud");
+    json(res, 200, {
+      bashcloud: {
+        state: bc.connected ? "connected" : bc.configured ? "error" : "not-configured",
+        detail: bc.connected ? `Signed messages from Bash Cloud are checked with its public key (${bc.keySource === "env" ? "set by the administrator" : "fetched from Bash Cloud"}).` : bc.configured ? bc.lastError : "This installation is not connected to Bash Cloud yet.",
+        linked: store.identitiesOf(user.id).some((i) => i.provider === "bashcloud"),
+        apps: hosted.length,
+        lastEventAt: bc.lastEventAt,
+        ...(admin ? { admin: { url: bc.url, keySource: bc.keySource, keyFetchedAt: bc.keyFetchedAt, lastError: bc.lastError, lastSsoAt: bc.lastSsoAt, recentEvents: bc.recentEvents } } : {}),
+      },
+      others: CATALOG,
+    });
+    return true;
+  }
+
+  // Connects the app the person brought from Bash Cloud. Every step is real and
+  // reported as it happened; nothing is shown as done that was not done.
+  if (path === "/api/v1/integrations/bashcloud/integrate" && method === "POST") {
+    if (!need(ctx, "assets.write")) return true;
+    const app = session.pendingApp;
+    if (!app) { json(res, 400, { error: "There is no Bash Cloud app waiting. Open Lucent Shield from your app in Bash Cloud." }); return true; }
+    const steps: { key: string; label: string; ok: boolean; detail: string }[] = [];
+    const step = (key: string, label: string, ok: boolean, detail: string) => { steps.push({ key, label, ok, detail }); return ok; };
+    const bc = await connectionStatus();
+    if (!step("connect", "Connecting to Bash Cloud", bc.connected, bc.connected ? "Bash Cloud's signing key is in place." : bc.lastError ?? "Not connected.")) { json(res, 200, { ok: false, steps }); return true; }
+    const host = new URL(app.url).hostname;
+    const live = await hostedOnBashCloud(host, false);
+    if (!step("verify", "Verifying the deployment", live, live ? `${host} is live on Bash Cloud.` : `${host} is not answering on Bash Cloud. Check that the app is running, then try again.`)) { json(res, 200, { ok: false, steps }); return true; }
+    const { asset, created } = registerApp(org, app, user, ctx.ip);
+    step("register", "Registering the application", true, created ? `${asset.name} was added to ${org.name}.` : `${asset.name} was already connected; its deployment details were updated.`);
+    recordStandingPermission(org, asset, user, ctx.ip, STANDING);
+    step("permission", "Recording your permission", true, "Saved in the authorization trail and the Trust Ledger.");
+    const ent = entitlement(store.org(org.id)!, admin);
+    const over = scanBlocked(ent);
+    let scanned = store.get(asset.id)!;
+    if (over) step("assess", "Running the first security assessment", false, over);
+    else if (!store.beginScan(asset.id)) step("assess", "Running the first security assessment", false, "An assessment of this app is already running.");
+    else {
+      try {
+        const result = await runScan("web", asset.target, scanOptionsFor(user.id));
+        scanned = store.saveScan(asset.id, result, user.id)!;
+        if (ent.period !== "none") store.countScan(org.id, ent.period);
+        store.addEvent({ orgId: org.id, assetId: asset.id, assetName: asset.name, type: "scan", shield: scanned.shield, text: `Scanned ${asset.name}: ${summary(scanned)}` });
+        audit(ctx, "assessment.completed", asset.target, { asset: asset.id, counts: scanned.counts, state: scanned.shield });
+        step("assess", "Running the first security assessment", scanned.shield !== "new", scanned.shield === "new" ? "The app could not be reached for the assessment. Try a scan again later." : `Found: ${summary(scanned)}.`);
+      } finally { store.endScan(asset.id); }
+    }
+    if (scanned.lastScanAt && scanned.shield !== "new" && !scanned.monitor) {
+      const mo = monitorBlocked(ent, store.list(org.id).filter((a) => a.monitor).length);
+      if (!mo) {
+        store.setMonitor(asset.id, true);
+        store.logAuthorization({ orgId: org.id, assetId: asset.id, name: asset.name, kind: "web", target: asset.target, ip: ctx.ip, userId: user.id, email: user.email, reference: "Continuous monitoring (turned on when connecting from Bash Cloud)" });
+        audit(ctx, "monitoring.enabled", asset.target, { asset: asset.id });
+        step("monitor", "Turning on monitoring", true, "Lucent Shield will check it again every few hours and alert you to changes.");
+      } else step("monitor", "Turning on monitoring", false, mo);
+    }
+    session.pendingApp = undefined;
+    applyPending(user.id);
+    const { findings, verifyToken, ...a } = store.get(asset.id)!;
+    json(res, 200, { ok: true, steps, asset: a });
+    return true;
+  }
+
+  if (path === "/api/v1/integrations/bashcloud/later" && method === "POST") {
+    session.pendingApp = undefined;
+    json(res, 200, { ok: true });
+    return true;
+  }
+  return false;
+}

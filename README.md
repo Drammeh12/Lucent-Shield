@@ -111,7 +111,25 @@ Settings you pass through the environment:
 - `TRUST_PROXY=1`: mark the login cookie Secure when you serve over HTTPS behind a proxy.
 - `LUCENT_GITHUB_TOKEN`: a token so the admin's white box scans can reach private GitHub repositories. Other accounts never use it.
 - `LUCENT_ALERT_WEBHOOK`: a Slack or Discord webhook to also receive monitoring alerts.
-- `LUCENT_DATA_DIR`: where to keep your assets and history (defaults to `/data` in Docker).
+- `LUCENT_DATA_DIR`: where to keep the database (`lucent.db`) and the ledger key (defaults to `/data` in Docker). Put it on a persistent disk.
+- `LUCENT_LEDGER_KEY`: a long random secret that signs the Trust Ledger's checkpoints. If unset, a key file is created in the data directory; setting it as a secret variable is stronger.
+- `LUCENT_BASHCLOUD_URL`: Bash Cloud's address (for example `https://bashcloud.example`). Turns on single sign-on from Bash Cloud, signed deployment events and Bash Cloud prices.
+- `LUCENT_BASHCLOUD_PUBLIC_KEY`: optional. Pins Bash Cloud's signing key (copy `key` from `<Bash Cloud>/.well-known/bashcloud-signing-key`) instead of fetching it.
+- `LUCENT_CONTACT_EMAIL`: where customers are told to write to start a paid plan, until online payment opens.
+- `LUCENT_PRICES`, `LUCENT_BASHCLOUD_DISCOUNT`: change prices (for example `{"starter":{"ngn":6000,"usd":5}}`) and the Bash Cloud discount in percent (default 25).
+- `LUCENT_LIMITS=off`: no plan limits (a private installation).
+
+### Upgrading from 0.19 or earlier
+
+The first start of 0.20 moves the old data files into the database: every account gets a personal workspace holding its assets, alerts and history, paid plans carry over, and everyone gets a 14-day trial once. The old files are kept in `json-backup-<date>/` in the data directory. To go back, stop 0.20, move those files back into the data directory, delete `lucent.db`, and start the older version.
+
+### Linking with Bash Cloud
+
+1. On Bash Cloud, set `BASHCLOUD_LUCENT_SHIELD_URL` to Lucent Shield's address.
+2. On Lucent Shield, set `LUCENT_BASHCLOUD_URL` to Bash Cloud's address (and, ideally, `LUCENT_BASHCLOUD_PUBLIC_KEY`).
+3. Redeploy both. Lucent Shield's Integrations page shows **Connected** when it works.
+
+More detail: `docs/ARCHITECTURE-ASSESSMENT.md`, `docs/API.md`, `docs/THREAT-MODEL.md`, `docs/IMPLEMENTATION-REPORT.md`.
 
 ## How well it works
 

@@ -56,6 +56,9 @@
   }
 
   let ASSETS = [], ALERTS = [], UNREAD = 0, TOTAL_SCANS = 0, VIEW = "dashboard", polling = null, SEQ = false, ADMIN = false, ME = null, EVENTS = [], FOCUS = null, SCAN_KIND = "web", SHOW_TOUR = false, SHIELDED = false, PLAN = null;
+  // The organisation being worked in, the person's role there and what it allows.
+  let ORG = null, ROLE = null, PERMS = [], ORGS = [], INVITES = [];
+  const can = (p) => PERMS.includes(p);
 
   // The target icon that flows through the padlock. Web assets show the site's
   // real favicon (fetched server-side); repos and artifacts show a glyph.
@@ -71,7 +74,7 @@
 
   // ---------- shell ----------
   function shell() {
-    const nav = [["dashboard", "home", "Dashboard"], ["assets", "assets", "Assets"], ["scans", "scans", "Scans"], ["reports", "reports", "Reports"], ["settings", "gear", "Settings"]];
+    const nav = [["dashboard", "home", "Dashboard"], ["assets", "assets", "Assets"], ["reports", "reports", "Activity"], ["org", "key", "Organisation"], ["ledger", "shield", "Trust Ledger"], ["integrations", "server", "Integrations"], ["settings", "gear", "Settings"]];
     if (ADMIN) nav.push(["admin", "key", "Admin"]);
     root.innerHTML = `<div class="app">
       <aside class="side">
@@ -81,17 +84,18 @@
       </aside>
       <main class="main">
         <div class="topbar">
-          <div class="crumbs">Scan · Detect · <b>Secure</b></div>
+          ${ORGS.length ? `<label class="orgpick">${ic("key", 14)}<select id="orgPick" aria-label="Organisation">${ORGS.map((o) => `<option value="${esc(o.id)}" ${o.id === ORG?.id ? "selected" : ""}>${esc(o.name)}</option>`).join("")}</select></label>` : ""}
+          ${ORGS.length ? "" : `<div class="crumbs">Secure · Detect · <b>Govern</b></div>`}
           <div class="sp"></div>
           <button type="button" class="planchip" id="planChip" hidden></button>
           ${watchBtn("watchTop")}
           <button class="iconbtn" id="bell">${ic("bell")}<span class="badge" id="bellBadge" hidden>0</span></button>
-          <div class="user"><span class="av">${esc(initials(ME?.name || ME?.email))}</span><b>${esc(ME?.name || "")}</b>${ADMIN ? `<span class="tag secure">Admin</span>` : ""}</div>
+          <div class="user"><span class="av">${esc(initials(ME?.name || ME?.email))}</span><b>${esc(ME?.name || "")}</b>${ROLE ? `<span class="tag ${ROLE === "owner" || ROLE === "admin" ? "secure" : "new"}">${esc(ROLE.charAt(0).toUpperCase() + ROLE.slice(1))}</span>` : ""}${ADMIN ? `<span class="tag secure">Platform admin</span>` : ""}</div>
         </div>
         <div class="content" id="view"></div>
         <div class="content"><div class="appfoot">
           <span>Created by Bash Lucent</span>${SHIELDED ? `<span class="selfshield">${ic("shield", 14)} Shielded by Lucent Shield on Bash Cloud</span>` : ""}<span class="sp"></span>
-          <a href="/about" target="_blank">About</a><a href="/terms" target="_blank">Terms</a><a href="/privacy" target="_blank">Privacy</a>
+          <a href="/about" target="_blank">About</a><a href="/trust" target="_blank">Security and Trust</a><a href="/terms" target="_blank">Terms</a><a href="/privacy" target="_blank">Privacy</a>
           <span>© 2026 Bash Lucent</span>
         </div></div>
       </main>
@@ -100,6 +104,8 @@
     document.getElementById("bell").onclick = openAlerts;
     document.getElementById("watchTop").onclick = watchGuide;
     document.getElementById("planChip").onclick = openPlans;
+    const op = document.getElementById("orgPick");
+    if (op) op.onchange = async () => { try { await api("/api/orgs/switch", { method: "POST", body: { orgId: op.value } }); } catch {} reloadAll("dashboard"); };
     setBell(UNREAD); setPlanChip();
   }
 
@@ -114,48 +120,68 @@
   const dollars = (n) => "$" + (Number.isInteger(n) ? n : Number(n).toFixed(2));
   const daysLeft = (iso) => Math.max(0, Math.ceil((Date.parse(iso) - Date.now()) / 86_400_000));
   function setPlan(p) { if (p) { PLAN = p; setPlanChip(); } }
-  /** One line about the account's plan, for the top bar and Settings. */
+  /** One line about the organisation's plan, for the top bar and Settings. */
   function planLine(p = PLAN) {
     if (!p) return "";
     if (p.code === "admin") return p.name;
-    const left = p.scanLimit === null ? "" : `${Math.max(0, p.scanLimit - p.scansUsed)} of ${p.scanLimit} scans left`;
-    if (p.code === "welcome") return `Bash Cloud welcome: ${daysLeft(p.endsAt)} days free, ${left}`;
-    if (p.code === "free") return `Free: ${left}`;
+    const left = p.scanLimit === null ? "no scan limit" : `${Math.max(0, p.scanLimit - p.scansUsed)} of ${p.scanLimit} scans left`;
+    if (p.code === "trial") return `${p.name}: ${daysLeft(p.endsAt)} ${daysLeft(p.endsAt) === 1 ? "day" : "days"} left, ${left}`;
+    if (p.code === "community") return `Community: ${left} this month`;
     return `${p.name}: ${left} this month`;
   }
   function setPlanChip() {
     const c = document.getElementById("planChip"); if (!c) return;
     c.hidden = !PLAN || PLAN.code === "admin";
     if (!PLAN) return;
-    c.className = `planchip ${PLAN.code}`;
-    c.innerHTML = PLAN.code === "welcome" ? `${ic("shield", 14)} ${daysLeft(PLAN.endsAt)} days free` : PLAN.code === "free" ? `Free · ${Math.max(0, PLAN.scanLimit - PLAN.scansUsed)} scans left` : `${esc(PLAN.name)} plan`;
+    c.className = `planchip ${PLAN.code}${PLAN.code === "trial" && daysLeft(PLAN.endsAt) <= 3 ? " ending" : ""}`;
+    c.innerHTML = PLAN.code === "trial" ? `${ic("shield", 14)} ${daysLeft(PLAN.endsAt)} ${daysLeft(PLAN.endsAt) === 1 ? "day" : "days"} of trial left`
+      : PLAN.code === "community" ? `Community · ${Math.max(0, PLAN.scanLimit - PLAN.scansUsed)} scans left` : `${esc(PLAN.name)}`;
   }
+  /** Plans: every price comes from the server, already worked out for this organisation. */
   function openPlans() {
     const p = PLAN; if (!p) return;
-    const card = (pl) => {
-      const cut = p.discount > 0;
-      const current = p.code === pl.code;
-      return `<div class="plan ${current ? "cur" : ""}"><div class="pn"><b>${esc(pl.name)}</b>${current ? `<span class="tag secure">Your plan</span>` : ""}</div>
-        <div class="pp"><span class="big">${naira(pl.price.ngn)}</span><span class="per">a month</span>${cut ? `<s>${naira(pl.ngn)}</s>` : ""}</div>
-        <div class="pu">or ${dollars(pl.price.usd)} a month by card${cut ? ` <s>${dollars(pl.usd)}</s>` : ""}</div>
-        <p>${esc(pl.blurb)}</p>
-        <ul><li>${pl.scans.toLocaleString()} scans a month</li><li>Monitor ${pl.monitored} ${pl.monitored === 1 ? "asset" : "assets"}, with alerts</li><li>Full assessment reports</li></ul>
-        <button class="btn" data-choose="${pl.code}" type="button">${current ? "Renew" : "Choose " + esc(pl.name)}</button></div>`;
+    let cycle = "monthly";
+    const priced = p.editions.filter((e) => e.monthly);
+    const custom = p.editions.filter((e) => !e.monthly);
+    const card = (e) => {
+      const q = e[cycle];
+      const current = p.code === e.code;
+      const lim = (n, one, many) => (n === null ? `Unlimited ${many}` : `${n.toLocaleString()} ${n === 1 ? one : many}`);
+      return `<div class="plan ${current ? "cur" : ""}"><div class="pn"><b>${esc(e.name)}</b>${current ? `<span class="tag secure">Your plan</span>` : ""}</div>
+        <div class="pp"><span class="big">${naira(q.ngn)}</span><span class="per">${cycle === "annual" ? "a year" : "a month"}</span>${q.discount ? `<s>${naira(q.listNgn)}</s>` : ""}</div>
+        <div class="pu">or ${dollars(q.usd)} by card${q.discount ? ` <s>${dollars(q.listUsd)}</s>` : ""}</div>
+        <p>${esc(e.blurb)}</p>
+        <ul><li>${lim(e.scans, "scan", "scans")} a month</li><li>Monitor ${lim(e.monitored, "asset", "assets")}, with alerts</li><li>${lim(e.members, "person", "people")} in the organisation</li>${e.features.map((f) => `<li>${esc(f)}</li>`).join("")}</ul>
+        <button class="btn" data-choose="${e.code}" type="button">${current ? "Renew" : "Choose " + esc(e.name)}</button></div>`;
     };
+    const trialBox = p.code === "trial"
+      ? `<div class="bcoffer on">${ic("shield", 20)}<div><b>${esc(p.name)}: ${daysLeft(p.endsAt)} ${daysLeft(p.endsAt) === 1 ? "day" : "days"} left</b><p>Ends ${new Date(p.endsAt).toLocaleDateString()}. After it, your organisation moves to Community (${p.community.scans} scans a month, no monitoring). Nothing is deleted: findings, reports and the Trust Ledger stay yours.</p></div></div>`
+      : p.code === "community" ? `<div class="bcoffer">${ic("shield", 20)}<div><b>You are on Community</b><p>${p.community.scans} scans a month, without monitoring. Your findings, reports and Trust Ledger are all still here. Choose a plan to scan more and keep watch.</p></div></div>` : "";
     const bc = p.bashCloud
-      ? `<div class="bcoffer on">${ic("shield", 20)}<div><b>You host on Bash Cloud</b><p>${p.code === "welcome" ? `Your welcome: Lucent Shield is free for ${daysLeft(p.endsAt)} more ${daysLeft(p.endsAt) === 1 ? "day" : "days"} (${p.welcome.scans} scans, ${p.welcome.monitored} monitored assets). After that, ` : ""}every plan is <b>${p.discount}% off</b> for you. Your Bash Cloud apps are also shielded live: attacks are blocked before they reach them.</p></div></div>`
-      : `<div class="bcoffer">${ic("shield", 20)}<div><b>Host on Bash Cloud: 14 days of Lucent Shield free</b><p>Apps hosted on Bash Cloud sit behind Lucent Shield, which blocks attacks before they reach them. Verify a site you host on Bash Cloud here and you get 14 days of Lucent Shield free (${p.welcome.scans} scans, ${p.welcome.monitored} monitored assets), then ${p.bashCloudDiscount}% off every plan.</p></div></div>`;
-    const usage = p.code === "admin" ? "" : `<div class="pusage"><div><span>Scans</span><b>${p.scansUsed} of ${p.scanLimit} used</b></div><div><span>Monitored</span><b>${p.monitored} of ${p.monitorLimit}</b></div>${p.endsAt ? `<div><span>${p.code === "welcome" ? "Free until" : "Paid until"}</span><b>${new Date(p.endsAt).toLocaleDateString()}</b></div>` : ""}${p.code === "free" && p.monitorEndsAt ? `<div><span>Free monitoring ends</span><b>${new Date(p.monitorEndsAt).toLocaleString()}</b></div>` : ""}</div>`;
-    const d = drawer(`<h2>Plans</h2><div class="sub">${esc(planLine(p))}</div>${usage}${bc}
-      <div class="plans">${p.plans.map(card).join("")}</div>
-      <p class="pfree">Everyone starts free: ${p.free.scans} scans and ${p.free.monitorHours} hours of monitoring for one asset. Prices are monthly; cancel any time.</p>
+      ? `<div class="bcoffer on">${ic("server", 20)}<div><b>Bash Cloud prices</b><p>You host on Bash Cloud, so every plan below is ${p.bashCloudDiscount}% off. Your Bash Cloud apps are also shielded live: attacks are blocked before they reach them.</p></div></div>`
+      : `<div class="bcoffer">${ic("server", 20)}<div><b>Hosting on Bash Cloud?</b><p>Bash Cloud customers get ${p.trialDays.bashcloud} days of Lucent Shield free and ${p.bashCloudDiscount}% off every plan. Open your app in Bash Cloud and press <b>Activate my free protection</b>.</p></div></div>`;
+    const usage = p.code === "admin" ? "" : `<div class="pusage"><div><span>Scans</span><b>${p.scansUsed} of ${p.scanLimit ?? "unlimited"} used</b></div><div><span>Monitored</span><b>${p.monitored} of ${p.monitorLimit ?? "unlimited"}</b></div><div><span>People</span><b>${p.members} of ${p.memberLimit ?? "unlimited"}</b></div>${p.endsAt ? `<div><span>${p.code === "trial" ? "Trial ends" : "Paid until"}</span><b>${new Date(p.endsAt).toLocaleDateString()}</b></div>` : ""}</div>`;
+    const d = drawer(`<h2>Plans</h2><div class="sub">${esc(planLine(p))}</div>${usage}${trialBox}${bc}
+      <div class="cycle" role="radiogroup" aria-label="Billing period"><button type="button" data-cycle="monthly" class="on">Monthly</button><button type="button" data-cycle="annual">Yearly: pay 10 months</button></div>
+      <div class="plans" id="planCards"></div>
+      <h3 class="ent-h">For larger organisations</h3>
+      <div class="ent">${custom.map((e) => `<div class="plan small"><div class="pn"><b>${esc(e.name)}</b></div><p>${esc(e.blurb)}</p><ul>${e.features.map((f) => `<li>${esc(f)}</li>`).join("")}</ul><button class="ghost small" data-choose="${e.code}" type="button">Talk to us</button></div>`).join("")}</div>
+      <p class="pfree">New accounts get ${p.trialDays.external} days free (${p.trialDays.bashcloud} days for Bash Cloud customers), once per person. Cancel any time.</p>
       <div id="payNote" class="paynote" hidden></div>`);
-    d.querySelectorAll("[data-choose]").forEach((b) => { b.onclick = () => {
-      const n = d.querySelector("#payNote"); n.hidden = false;
-      const pl = p.plans.find((x) => x.code === b.dataset.choose);
-      n.innerHTML = p.payments ? "" : `<b>Online payment opens soon.</b> To start ${esc(pl.name)} now (${naira(pl.price.ngn)} a month), ${p.contact ? `email <a href="mailto:${esc(p.contact)}?subject=${encodeURIComponent("Lucent Shield " + pl.name + " plan")}">${esc(p.contact)}</a> from your account's email address` : "contact the Lucent Shield team"} and your plan is switched on as soon as payment arrives.`;
-      n.scrollIntoView({ block: "nearest", behavior: "smooth" });
-    }; });
+    const paint = () => {
+      d.querySelector("#planCards").innerHTML = priced.map(card).join("");
+      d.querySelectorAll("[data-cycle]").forEach((b) => b.classList.toggle("on", b.dataset.cycle === cycle));
+      d.querySelectorAll("[data-choose]").forEach((b) => { b.onclick = () => {
+        const n = d.querySelector("#payNote"); n.hidden = false;
+        const e = p.editions.find((x) => x.code === b.dataset.choose);
+        const price = e[cycle] ? ` (${naira(e[cycle].ngn)} ${cycle === "annual" ? "a year" : "a month"})` : "";
+        const who = p.contact ? `email <a href="mailto:${esc(p.contact)}?subject=${encodeURIComponent("Lucent Shield " + e.name)}">${esc(p.contact)}</a> from your account's email address` : "contact the Lucent Shield team";
+        n.innerHTML = !e.monthly ? `<b>${esc(e.name)} is set up by agreement.</b> To talk about it, ${who}.` : `<b>Online payment opens soon.</b> To start ${esc(e.name)} now${price}, ${who}, and it is switched on as soon as payment arrives.`;
+        n.scrollIntoView({ block: "nearest", behavior: "smooth" });
+      }; });
+    };
+    d.querySelectorAll("[data-cycle]").forEach((b) => { b.onclick = () => { cycle = b.dataset.cycle; paint(); }; });
+    paint();
   }
 
   function setBell(n) { UNREAD = n; const b = document.getElementById("bellBadge"); if (b) { b.hidden = !n; b.textContent = n > 99 ? "99+" : n; } }
@@ -167,7 +193,13 @@
     else if (VIEW === "reports" || VIEW === "scans") el.innerHTML = reportsView();
     else if (VIEW === "settings") { el.innerHTML = settingsView(); wireSettings(); }
     else if (VIEW === "admin" && ADMIN) { el.innerHTML = `<div class="empty">Loading the admin view…</div>`; loadAdmin(); }
+    else if (VIEW === "org") W.orgView(el, ctxNow());
+    else if (VIEW === "ledger") W.ledgerView(el, ctxNow());
+    else if (VIEW === "integrations") W.integrationsView(el);
     if (VIEW === "dashboard") wireDashboard();
+    // Invitations, and a clear note when this role cannot change anything.
+    const notes = W.invitesBanner(INVITES) + (ORG && !can("assets.write") ? `<div class="pnl note-pnl">${ic("key", 16)}<div>You have <b>${esc(ROLE)}</b> access to <b>${esc(ORG.name)}</b>: you can look, but not scan or change anything.</div></div>` : "");
+    if (notes) { el.insertAdjacentHTML("afterbegin", notes); W.wireInvites(el); }
   }
 
   // ---------- dashboard ----------
@@ -638,15 +670,17 @@
     return `<div class="card s-${a.shield}" data-id="${a.id}">
       <span class="kind">${KIND_LABEL[a.kind] || a.kind}</span>
       ${a.kind !== "artifact" && a.lastScanAt ? `<button class="mon ${a.monitor ? "on" : ""}" data-act="mon" title="${a.monitor ? "Monitored. Click to pause" : "Not monitored. Click to monitor"}">${a.monitor ? (a.shielded ? "● shielded" : "● monitored") : "○ not monitored"}</button>` : ""}
-      <button class="del" data-act="del" title="Remove">✕</button>
+      ${can("assets.write") ? `<button class="del" data-act="del" title="Remove">✕</button>` : ""}
       ${lockSvg("padlock")}
       <div class="name">${esc(a.name)}</div>
       <div class="target">${esc(a.target)}</div>
-      ${unverified ? `<div class="unver">⚠ Ownership not verified</div>` : a.kind === "web" ? `<div class="ver">✓ Ownership verified</div>` : ""}
+      ${unverified ? `<div class="unver">⚠ Ownership not verified</div>` : a.kind === "web" ? `<div class="ver">✓ Ownership ${a.verifiedBy === "bashcloud" ? "vouched for by Bash Cloud" : "verified"}</div>` : ""}
+      ${a.provider === "bashcloud" && a.deployment ? `<div class="hostline">${ic("server", 13)} Hosted on Bash Cloud${a.deployment.commit ? ` · version ${esc(a.deployment.commit.slice(0, 7))}` : ""}${a.deployment.deployedAt ? ` · deployed ${timeAgo(a.deployment.deployedAt)}` : ""}</div>` : ""}
+      ${a.scanQueued ? `<div class="hostline">First assessment queued</div>` : ""}
       <div class="state">${STATE_LABEL[a.shield]}</div>
       ${pills ? `<div class="counts">${pills}</div>` : ""}
       ${a.lastScanAt ? `<div class="scanned">scanned ${timeAgo(a.lastScanAt)}</div>` : ""}
-      <div class="actions">${unverified ? `<button data-act="verify">Verify ownership</button>` : `<button data-act="scan">Scan now</button>`}${a.lastScanAt ? `<button data-act="view">Report</button>` : ""}</div>
+      <div class="actions">${!can("assets.write") ? "" : unverified ? `<button data-act="verify">Verify ownership</button>` : `<button data-act="scan">Scan now</button>`}${a.lastScanAt ? `<button data-act="view">Report</button>` : ""}</div>
     </div>`;
   }
 
@@ -825,13 +859,13 @@
     const off = document.getElementById("tsOffStart");
     if (off) off.onclick = () => {
       body.innerHTML = `<form id="tsOff" class="tsform"><p class="warn">You will scan a new QR code with your new phone straight after this.</p>
-        <label class="lf">Your password<input type="password" name="password" autocomplete="current-password" required></label>
+        ${ME?.passwordless ? "" : `<label class="lf">Your password<input type="password" name="password" autocomplete="current-password" required></label>`}
         <label class="lf">Code from your authenticator app<input name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="7" required></label>
         <button class="btn" type="submit">Continue</button>${err()}</form>`;
-      const f = document.getElementById("tsOff"); f.password.focus();
+      const f = document.getElementById("tsOff"); (f.password || f.code).focus();
       f.onsubmit = async (e) => {
         e.preventDefault();
-        try { const x = await api("/api/account/2fa/disable", { method: "POST", body: { password: f.password.value, code: f.code.value } }); ME = x.user; boot(); }
+        try { const x = await api("/api/account/2fa/disable", { method: "POST", body: { password: f.password?.value || "", code: f.code.value } }); ME = x.user; boot(); }
         catch (ex) { fail(ex); }
       };
     };
@@ -874,6 +908,9 @@
     if (!st.signupsOpen) warnings.push("New sign-ups are closed (LUCENT_SIGNUPS=closed). Only existing accounts can log in.");
     if (!st.httpsCookies) warnings.push("The login cookie is not marked Secure. Set TRUST_PROXY=1 when serving over HTTPS.");
     if (st.internalTargetsAllowed) warnings.push("Internal network targets are allowed (LUCENT_ALLOW_INTERNAL=1). Turn this off in production.");
+    if (d.ledger && !d.ledger.ok) warnings.push(`The Trust Ledger failed its integrity check: ${d.ledger.problem} Keep your exported copies and investigate.`);
+    if (d.bashcloud?.state === "error") warnings.push(`Bash Cloud link not working: ${d.bashcloud.lastError}`);
+    if (!st.ledgerKeyFromEnv) warnings.push("The Trust Ledger signing key is a file in the data directory. For stronger protection, set LUCENT_LEDGER_KEY as a secret variable instead.");
     if (t.failedLogins24h >= 5) warnings.push(`${t.failedLogins24h} failed sign-ins in the last 24 hours. Someone may be guessing the password.`);
 
     el.innerHTML = `
@@ -905,11 +942,18 @@
       </div>
       <div class="pnl adm-block">
         <div class="ph"><h3>${ic("key", 16)} Accounts</h3></div>
-        ${d.users.length ? `<div class="adm-table"><table><thead><tr><th>Name</th><th>Email</th><th>Created</th><th>Last login</th><th>Two-step</th><th>Assets</th><th>Scans</th><th>Plan</th><th>Set plan after payment</th></tr></thead><tbody>
-          ${d.users.map((u) => `<tr data-uid="${esc(u.id)}"><td><b>${esc(u.name)}</b>${u.admin ? ` <span class="tag secure">Admin</span>` : ""}</td><td>${esc(u.email)}</td><td>${new Date(u.createdAt).toLocaleDateString()}</td><td>${u.lastLoginAt ? timeAgo(u.lastLoginAt) : "never"}</td><td>${u.twoStep ? "On" : "Off"}</td><td>${u.assets}</td><td>${u.scans || 0}</td>
-            <td>${esc(u.planName)}${u.planEnds ? `<div class="sub">until ${new Date(u.planEnds).toLocaleDateString()}</div>` : ""}${u.bashCloud ? `<div class="sub">Hosts on Bash Cloud</div>` : ""}</td>
-            <td>${u.admin ? "" : `<div class="setplan"><select data-plan>${["free", ...d.plans.map((x) => x.code)].map((c) => `<option value="${c}">${c === "free" ? "Free" : esc(d.plans.find((x) => x.code === c).name)}</option>`).join("")}</select><select data-months>${[1, 3, 6, 12].map((m) => `<option value="${m}">${m} mo</option>`).join("")}</select><button class="btn small" data-setplan type="button">Save</button></div>`}</td></tr>`).join("")}
+        ${d.users.length ? `<div class="adm-table"><table><thead><tr><th>Name</th><th>Email</th><th>Created</th><th>Last login</th><th>Two-step</th><th>Organisations</th><th>Bash Cloud</th><th>Scans</th></tr></thead><tbody>
+          ${d.users.map((u) => `<tr><td><b>${esc(u.name)}</b>${u.admin ? ` <span class="tag secure">Admin</span>` : ""}</td><td>${esc(u.email)}</td><td>${new Date(u.createdAt).toLocaleDateString()}</td><td>${u.lastLoginAt ? timeAgo(u.lastLoginAt) : "never"}</td><td>${u.twoStep ? "On" : "Off"}</td><td>${u.orgs}</td><td>${u.bashCloud ? "Linked" : ""}${u.passwordless ? " (signs in through it)" : ""}</td><td>${u.scans || 0}</td></tr>`).join("")}
         </tbody></table></div>` : `<div class="empty">No accounts yet.</div>`}
+      </div>
+      <div class="pnl adm-block">
+        <div class="ph"><h3>${ic("assets", 16)} Organisations and plans</h3></div>
+        <p class="adm-note">Until online payment opens, switch an edition on here once payment has arrived. The server works out the price (Bash Cloud discount included) and records it in the Trust Ledger.</p>
+        ${d.orgs.length ? `<div class="adm-table"><table><thead><tr><th>Organisation</th><th>Kind</th><th>Members</th><th>Assets</th><th>Plan</th><th>Set after payment</th></tr></thead><tbody>
+          ${d.orgs.map((o) => `<tr data-org="${esc(o.id)}"><td><b>${esc(o.name)}</b>${o.bashCloud ? `<div class="sub">Bash Cloud customer</div>` : ""}</td><td>${o.kind === "team" ? "Team" : "Personal"}</td><td>${o.members}</td><td>${o.assets}</td>
+            <td>${esc(o.planName)}${o.planEnds ? `<div class="sub">until ${new Date(o.planEnds).toLocaleDateString()}</div>` : ""}</td>
+            <td><div class="setplan"><select data-plan><option value="community">Community</option>${d.editions.map((e) => `<option value="${e.code}">${esc(e.name)}</option>`).join("")}</select><select data-cycle><option value="monthly">Monthly</option><option value="annual">Yearly</option></select><select data-periods>${[1, 2, 3, 6, 12].map((m) => `<option value="${m}">×${m}</option>`).join("")}</select><button class="btn small" data-setplan type="button">Save</button></div></td></tr>`).join("")}
+        </tbody></table></div>` : `<div class="empty">No organisations yet.</div>`}
       </div>
       <div class="pnl adm-block">
         <div class="ph"><h3>${ic("assets", 16)} All assets</h3></div>
@@ -927,6 +971,9 @@
           <div class="kv"><span class="k">Memory in use</span><span>${sys.memoryMb} MB</span></div>
           <div class="kv"><span class="k">Signed-in sessions</span><span>${sys.activeSessions}</span></div>
           <div class="kv"><span class="k">Node.js</span><span>${esc(sys.node)}</span></div>
+          <div class="kv"><span class="k">Database</span><span>${esc(sys.database)}</span></div>
+          <div class="kv"><span class="k">Trust Ledger</span><span>${d.ledger.ok ? `Intact: ${d.ledger.entries} entries, ${d.ledger.checkpoints} signed checkpoints` : "Integrity problem"}</span></div>
+          <div class="kv"><span class="k">Bash Cloud link</span><span>${esc({ connected: "Connected", error: "Not working", "not-configured": "Not set up" }[d.bashcloud.state])}</span></div>
         </div>
         <div class="set">
           <div class="kv"><span class="k">New sign-ups</span>${yes(st.signupsOpen)}</div>
@@ -938,11 +985,11 @@
       </div>`;
     el.querySelectorAll("[data-setplan]").forEach((b) => { b.onclick = async () => {
       const row = b.closest("tr");
-      const plan = row.querySelector("[data-plan]").value, months = Number(row.querySelector("[data-months]").value);
-      const email = row.children[1].textContent;
-      const ok = await confirmBox({ title: "Change plan", body: `<p>Set <b>${esc(email)}</b> to <b>${esc(plan === "free" ? "Free" : plan)}</b>${plan === "free" ? "" : ` for ${months} ${months === 1 ? "month" : "months"}`}? Do this only after their payment has arrived.</p>`, go: "Set plan" });
+      const plan = row.querySelector("[data-plan]").value, cycle = row.querySelector("[data-cycle]").value, periods = Number(row.querySelector("[data-periods]").value);
+      const name = row.children[0].querySelector("b").textContent;
+      const ok = await confirmBox({ title: "Change plan", body: `<p>Set <b>${esc(name)}</b> to <b>${esc(plan)}</b>${plan === "community" ? "" : `, ${cycle === "annual" ? `${periods} ${periods === 1 ? "year" : "years"}` : `${periods} ${periods === 1 ? "month" : "months"}`}`}? Do this only after their payment has arrived.</p>`, go: "Set plan" });
       if (!ok) return;
-      try { await api("/api/admin/plan", { method: "POST", body: { userId: row.dataset.uid, plan, months } }); } catch (ex) { alert(ex.message); }
+      try { await api("/api/admin/plan", { method: "POST", body: { orgId: row.dataset.org, plan, cycle, periods } }); } catch (ex) { alert(ex.message); }
       loadAdmin();
     }; });
     el.querySelectorAll("[data-vr]").forEach((b) => { b.onclick = () => reviewOwnership(b.closest(".vr").dataset.id, b.dataset.vr === "approve"); });
@@ -973,13 +1020,14 @@
   }
 
   // ---------- login ----------
-  function loginView(signupsOpen = true, mode = "login") {
+  function loginView(signupsOpen = true, mode = "login", link = null) {
     const signup = mode === "signup";
     root.innerHTML = `<div class="login"><div class="box">
       <div class="shieldwrap"><div class="glow"></div><div class="ring"></div><img src="/logo.png" alt="Lucent Shield"></div>
       <div class="pill"><span class="d"></span>Protected access</div>
       <h1>${signup ? "Create your account" : "Log in to Lucent Shield"}</h1>
       <p>${signup ? "Scan the code and websites you own, and see exactly how to fix what is exposed." : "Welcome back. Log in to see your assets."}</p>
+      ${link ? `<div class="pnl note-pnl">${ic("server", 16)}<div>You already have a Lucent Shield account with <b>${esc(link.email)}</b>. Log in once to link it to your Bash Cloud account. After that, Bash Cloud signs you in.</div></div>` : ""}
       <form id="authForm" novalidate>
         ${signup ? `<label class="lf">Name<input name="name" autocomplete="name" maxlength="80" required></label>` : ""}
         <label class="lf">Email<input type="email" name="email" autocomplete="email" maxlength="254" required></label>
@@ -1058,7 +1106,7 @@
     m.innerHTML = `<div class="ah danger">${ic("alert", 20)} Delete your account</div>
       <p>This deletes <b>${esc(ME?.email || "")}</b>, all your assets and their results, for good.</p>
       <form id="delForm" class="tsform wide">
-        <label class="lf">Your password<input type="password" name="password" autocomplete="current-password" required></label>
+        ${ME?.passwordless ? "" : `<label class="lf">Your password<input type="password" name="password" autocomplete="current-password" required></label>`}
         ${ME?.twoStep ? `<label class="lf">Code from your authenticator app<input name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="7" required></label>` : ""}
         <label class="lf">Type DELETE to confirm<input name="confirm" autocomplete="off" required></label>
         <div class="arow"><button class="ghost" type="button" id="delCancel">Cancel</button><button class="btn danger-btn" type="submit" id="delGo" disabled>Delete for good</button></div>
@@ -1073,7 +1121,7 @@
     f.onsubmit = async (e) => {
       e.preventDefault(); go.disabled = true;
       try {
-        await api("/api/account/delete", { method: "POST", body: { password: f.password.value, code: f.code?.value || "", confirm: f.confirm.value.trim() } });
+        await api("/api/account/delete", { method: "POST", body: { password: f.password?.value || "", code: f.code?.value || "", confirm: f.confirm.value.trim() } });
         close();
         if (polling) { clearInterval(polling); polling = null; }
         ME = null; ADMIN = false; ASSETS = []; ALERTS = []; EVENTS = []; FOCUS = null; VIEW = "dashboard";
@@ -1121,7 +1169,7 @@
           <p>If you ever lose your phone, each of these codes lets you log in once instead of the app code. Write them down or save them in a safe place. They will not be shown again.</p>
           <div class="codes">${x.recoveryCodes.map((k) => `<code>${esc(k)}</code>`).join("")}</div>
           <button class="btn" id="onbDone" type="button">I have saved them. Continue</button>`;
-        document.getElementById("onbDone").onclick = () => start();
+        document.getElementById("onbDone").onclick = () => boot();
       } catch (ex) { err.textContent = ex.message; btn.disabled = false; f.code.select(); }
     };
   }
@@ -1134,13 +1182,31 @@
     polling = setInterval(poll, 20000);
   }
 
+  const ctxNow = () => ({ org: ORG, role: ROLE, perms: PERMS });
+  /** Reloads who is signed in and their organisation, then shows a page. */
+  async function reloadAll(view) {
+    if (view) VIEW = view;
+    if (polling) { clearInterval(polling); polling = null; }
+    boot();
+  }
+  const W = window.LucentWorkspace({ api, esc, ic, timeAgo, confirmBox, root, lastInput: () => LAST_INPUT, reloadAll, openPlans, isAdmin: () => ADMIN });
+
   async function boot() {
     try {
+      // Arriving from Bash Cloud: the signed message is in the address fragment.
+      const t = location.pathname === "/sso/bashcloud" && new URLSearchParams(location.hash.slice(1)).get("t");
+      if (location.pathname === "/sso/bashcloud" && !t) history.replaceState(null, "", "/");
+      if (t) {
+        const r = await W.sso(t);
+        if (r.failed) return;
+      }
       const a = await api("/api/auth");
       ME = a.user; ADMIN = !!a.user?.admin; SHIELDED = !!a.shielded;
+      ORG = a.org || null; ROLE = a.role || null; PERMS = a.permissions || []; ORGS = a.orgs || []; INVITES = a.invites || [];
       if (!ADMIN && VIEW === "admin") VIEW = "dashboard";
-      if (!a.authed) loginView(a.signups);
+      if (!a.authed) loginView(a.signups, a.link ? "login" : "login", a.link);
       else if (a.twoStepRequired && !a.user.twoStep) setupTwoStepView();
+      else if (a.pendingApp) W.protectView(a.pendingApp, (assetId) => { if (assetId) FOCUS = assetId; VIEW = "dashboard"; start(); });
       else start();
     }
     catch { root.innerHTML = `<div class="boot">Could not reach the server.</div>`; }

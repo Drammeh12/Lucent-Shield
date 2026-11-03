@@ -1,0 +1,82 @@
+# Lucent Shield API
+
+All responses are JSON. Errors look like `{ "error": "plain words", "code": "optional_code" }`.
+Signed-in requests use the `ls` session cookie. Changes (anything but GET) must come from Lucent Shield's own page (Origin check). Until two-step login is set up, only the account endpoints work (others answer 403 with `code: "2fa_required"`).
+
+New endpoints are versioned under `/api/v1/`. The older `/api/...` endpoints used by the dashboard keep working unchanged.
+
+Status codes: 400 bad input, 401 not signed in or bad signature, 402 plan limit (`code: "plan_limit"`), 403 not allowed (`code: "forbidden"` for a role), 404 not found (also for other organisations' records), 409 conflict, 429 too many attempts.
+
+## Sign-in and account
+
+| Method and path | What it does |
+|---|---|
+| `GET /api/auth` | Who is signed in, their organisation, role, permissions, organisations, waiting invitations, and any app waiting from Bash Cloud |
+| `POST /api/signup` | `{name, email, password}`. Creates the person, their personal workspace and (once per person) a 14-day trial |
+| `POST /api/login` | `{email, password}`. Answers `{needCode, ticket}` when two-step login is on |
+| `POST /api/login/code` | `{ticket, code}`: authenticator code or recovery code |
+| `POST /api/logout` | Ends the session |
+| `POST /api/account/2fa/start`, `/enable`, `/disable` | Set up, confirm, or move two-step login |
+| `POST /api/account/delete` | `{password, code, confirm: "DELETE"}` |
+| `POST /api/v1/sso/bashcloud` | `{token}`: a signed sign-on message from Bash Cloud. Creates or signs in the account, starts the 30-day trial once per person, or answers `{needLink}` when a password account with that email exists |
+
+## Organisations
+
+| Method and path | Permission | What it does |
+|---|---|---|
+| `GET /api/orgs` | member | Your organisations and roles |
+| `POST /api/orgs` | any account | `{name}`. Creates a team organisation, you as owner |
+| `POST /api/orgs/switch` | member | `{orgId}` |
+| `PATCH /api/orgs/current` | org.manage | `{name}` |
+| `DELETE /api/orgs/current` | org.delete | `{confirm: <name>}` |
+| `GET /api/orgs/current/members` | member | Members, invitations (for managers), roles you may give |
+| `POST /api/orgs/current/invites` | members.manage | `{email, role}` |
+| `DELETE /api/orgs/current/invites/:id` | members.manage | |
+| `POST /api/invites/:id/accept`, `/decline` | the invited email | |
+| `PATCH /api/orgs/current/members/:userId` | members.manage | `{role}`. Never your own |
+| `DELETE /api/orgs/current/members/:userId` | members.manage, or yourself to leave | |
+
+## Assets, scans and reports
+
+| Method and path | Permission | What it does |
+|---|---|---|
+| `GET /api/assets` | view | Assets (without findings), unread alerts, and the plan with every price for this organisation |
+| `POST /api/assets` | assets.write | `{name, kind: repo or web, target, authorized}` |
+| `GET /api/assets/:id` | view | One asset with its findings |
+| `POST /api/assets/:id/verify` | assets.write | Checks the DNS record or file |
+| `POST /api/assets/:id/verify-request` | assets.write | `{note, contact}`: asks for a review by a person |
+| `POST /api/assets/:id/scan` | assets.write | `{authorized: true}`. Runs one assessment |
+| `POST /api/assets/:id/monitor` | assets.write | `{on, authorized}` |
+| `GET /api/assets/:id/report?format=html,md,json` | view | Assessment report (recorded in the ledger) |
+| `DELETE /api/assets/:id` | assets.write | |
+| `GET /api/activity`, `GET /api/alerts`, `POST /api/alerts/read-all` | view | |
+
+## Trust Ledger
+
+| Method and path | Permission | What it does |
+|---|---|---|
+| `GET /api/v1/ledger?limit=&before=&action=` | ledger.read | Entries, newest first, paged by `before` (an entry number) |
+| `POST /api/v1/ledger/verify` | ledger.read | Recomputes every hash and checkpoint signature |
+| `GET /api/v1/ledger/export` | ledger.read | Entries with hashes (and checkpoints for a full export) |
+| `POST /api/v1/ledger/checkpoint` | platform admin | Signs the head now |
+
+The platform admin adds `?scope=all` to see the whole installation.
+
+## Integrations
+
+| Method and path | Who | What it does |
+|---|---|---|
+| `GET /api/v1/integrations` | member | Bash Cloud connection state and the state of every other integration (available, planned) |
+| `POST /api/v1/integrations/bashcloud/integrate` | assets.write | Connects the app brought from Bash Cloud: checks the connection and the deployment, registers the app, records the permission, runs the first assessment, turns on monitoring. Returns each step as it happened |
+| `POST /api/v1/integrations/bashcloud/later` | member | Forgets the waiting app |
+| `POST /api/v1/integrations/bashcloud/events` | Bash Cloud (signature) | Body: the signed message. `deploy.succeeded` registers or updates the app; repeats answer `{duplicate: true}`; events for people not yet linked wait (202) |
+
+### Bash Cloud messages
+
+`bc1.<base64url JSON>.<base64url Ed25519 signature over "bc1.<base64url JSON>">`, with
+`{iss: "bashcloud", aud: "lucent-shield", typ: "sso" or "event", iat, exp, jti, sub, email, email_verified, name, app?: {id, slug, name, url, domains, repo, branch, commit, deployedAt}, event?: {type}}`.
+Sign-on messages live at most 5 minutes, events 10; each `jti` is accepted once.
+
+## Platform admin
+
+`GET /api/admin/overview`, `POST /api/admin/plan` (`{orgId, plan, cycle, periods}`; the server works out the price), `POST /api/admin/verify/:assetId` (`{approve, reason}`), `GET /api/admin/audit.json`.

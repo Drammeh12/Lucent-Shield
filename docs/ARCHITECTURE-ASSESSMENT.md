@@ -31,7 +31,7 @@ Written for version 0.20 (November 2026), against the "Master Product Architectu
 | God-Eye: application inventory, vulnerability assessment | Inventory of apps, sites and repositories with hosting and deployment details; assessment engine existed. Cloud resource discovery (AWS, Azure, GCP), containers, topology: not built. |
 | Detective (correlation, AI explanations) | Not built. Plain-language explanations exist and are deterministic (no AI). |
 | Virtual Lab, Self-Healer, Sentinel, Fortress, Continuity, Command | Not built. |
-| Governance and policy centre, change management, compliance mapping | Not built. |
+| Governance and policy centre, change management, compliance mapping | Compliance evidence done in 0.24. Governance centre and change management not built. |
 | Security and Trust Centre | Done (`/trust`), listing only verified claims. |
 | SDKs, agents, mTLS, external cloud gateway | Not built. |
 | Next.js / Fastify / Postgres / Redis stack | Deliberately not adopted yet (see 4). |
@@ -68,7 +68,7 @@ Payments (Paystack) come last, by the founder's decision; until then the platfor
 1. ~~Findings as records~~ **done in 0.21**: status (open, in progress, risk accepted, fixed), owner, history, comments, fixes confirmed by the next assessment, time-to-fix metrics.
 2. ~~Detective, deterministic first~~ **done in 0.22**: Bash Cloud sends deployments, failures, crashes, restarts and per-minute attack summaries; assessments add new serious weaknesses and unreachable sites; fixed rules open incidents with evidence, confidence, probable cause, alternatives and next steps. Still to come: AI-written explanations (optional, behind a policy switch, never deciding on their own) and anomaly detection over longer baselines.
 3. ~~Self-Healer, starting with Bash Cloud~~ **done in 0.23**: policy engine with four risk levels, approvals with separation of duties, critical assets, emergency switches (organisation and installation), signed requests to Bash Cloud under the customer's own permission, validation, health checks before and after, one retry, undo, Detective's suggestions. Still to come: Virtual Lab (testing a fix in a sandbox first), GitHub and GitLab pull requests with code fixes, repairs outside Bash Cloud.
-4. **Compliance evidence.** Control library (ISO 27001, SOC 2, NIST CSF, NDPA for Nigeria) mapped to evidence the platform already produces (ledger, two-step login, scans, findings). Never a "compliant" badge.
+4. ~~Compliance evidence~~ **done in 0.24**: 32 controls from ISO 27001:2022, SOC 2, NIST CSF 2.0 and Nigeria's NDPA 2023, each linked to twelve checks over the platform's own records; statements by owners and admins for what the platform cannot see, with expiry; "not applicable" with a reason; daily summaries; Markdown and JSON exports carrying the Trust Ledger head. Statuses are "evidence supports it", "partly", "gap", "needs a statement" and "not applicable"; never "compliant". Still to come: more frameworks (PCI DSS, CBN guidelines), evidence from outside sources, auditor sharing links.
 5. **Departments and delegated administration**, then the Sovereign installation guide (own servers, no outside calls, local key management).
 6. **External cloud integrations** (read-only roles), the Docker agent, SDKs.
 7. **The new dashboard design**, showing the real numbers the stages above produce.

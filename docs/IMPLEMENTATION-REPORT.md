@@ -1,6 +1,17 @@
-# Implementation report: Lucent Shield 0.23 and Bash Cloud
+# Implementation report: Lucent Shield 0.24 and Bash Cloud
 
 Stage 1 of the Master Product Architecture directive: **foundation and the Bash Cloud link**, chosen by the founder from three options. Database: SQLite now, PostgreSQL-ready. Two-step login: stays compulsory for everyone.
+
+## Stage 5 (0.24): compliance evidence
+
+- **32 controls** from ISO/IEC 27001:2022 Annex A (12), SOC 2 security criteria (9), NIST CSF 2.0 (9) and Nigeria's Data Protection Act 2023 (sections 39 and 40), each in plain words.
+- **Twelve checks over real records**: two-step login for every member, roles and how many people have admin rights, assets assessed in 30 days, monitoring, repositories and their packages assessed, serious findings fixed on time (critical within 14 days, high within 30), serious findings with someone responsible, detection running, incidents handled (none critical or high left open beyond 7 days), repairs within policy, deployments tracked, and the Trust Ledger intact and exported in the last 90 days. A check with nothing to look at says "no data", never "pass".
+- **Statements by people** for what the platform cannot see (access reviews, an incident response plan, which systems hold personal data, a 72-hour breach procedure): owners and admins only, kept with their name, expiring after 90 or 365 days. A statement cannot override a failed check. Controls can be marked not applicable with a reason.
+- **Statuses**: evidence supports it, partly, gap, needs a statement, not applicable. Never "compliant"; every page and export says it is not an audit or certification, and names who certifies (accredited bodies for ISO 27001, CPA firms for SOC 2, the NDPC for the NDPA).
+- **History and exports**: a summary is kept daily; Markdown and JSON evidence packs include the Trust Ledger head hash, and each export is recorded in the ledger.
+- **Compliance page** with a tab per framework, and a panel per control showing its evidence and statements.
+- Files: `src/server/compliance.ts`, `routes/compliance.ts`, migration 7, `complianceView` in `src/ui/workspace.js`.
+- Tests: Lucent Shield **89 of 89** (`test/compliance.test.ts`: evidence-based gaps, no data never passing, refused attestations on evidence-only controls, role checks, expiry, not applicable, exports in the ledger, no "compliant" anywhere, isolation).
 
 ## Stage 4 (0.23): Self-Healer
 
@@ -78,7 +89,7 @@ The scanning engine (white box, black box, forensics) and its benchmark; account
 
 ## Not implemented (later stages)
 
-God-Eye cloud discovery and topology, Detective, Virtual Lab, Self-Healer, Sentinel, Fortress, Continuity, Command, the Governance and Policy Centre, change management, compliance mapping, the executive view, SDKs, agents, mutual TLS, OIDC with outside identity providers, the Sovereign installation, PostgreSQL, Next.js and Fastify. Nothing on the dashboard pretends these exist; the Integrations page marks the outside ones as **Planned**.
+God-Eye cloud discovery and topology, Virtual Lab, Sentinel, Fortress, Continuity, Command, the Governance and Policy Centre, change management, the executive view, SDKs, agents, mutual TLS, OIDC with outside identity providers, the Sovereign installation, PostgreSQL, Next.js and Fastify. Nothing on the dashboard pretends these exist; the Integrations page marks the outside ones as **Planned**.
 
 ## Known security limitations
 

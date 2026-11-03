@@ -23,6 +23,8 @@ Lucent Shield watches the code and websites you own, tells you in plain words wh
 
 **Continuous monitoring.** After you press Monitor, it re-checks on a schedule and alerts you when things get worse or recover. Alerts show in the dashboard, and can also go to Slack or Discord. Monitoring finds problems; it does not change your site or block attackers.
 
+**Compliance evidence.** The Compliance page maps 32 controls from ISO/IEC 27001:2022, SOC 2, NIST CSF 2.0 and Nigeria's Data Protection Act 2023 to what Lucent Shield's own records show (two-step login, roles, assessments, how fast serious findings are fixed, incidents, repairs, the Trust Ledger), with statements from your owners or admins where the platform cannot see something. It shows gaps plainly and exports an evidence pack for your auditor. It is not an audit or a certification, and it never says "compliant".
+
 **Shielded on Bash Cloud.** Sites hosted on Bash Cloud sit behind Lucent Shield: every visit passes through it, which blocks common attacks in the address (SQL, script and command injection, path traversal), never serves secret files, limits password guessing and adds missing security headers. Lucent Shield recognises these sites when it scans them and shows them as **Shielded**.
 
 ## Reports

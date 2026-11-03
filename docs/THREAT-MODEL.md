@@ -1,6 +1,6 @@
 # Lucent Shield threat model
 
-Version 0.20. What could go wrong with Lucent Shield itself, what protects against it today, and what is still open.
+Version 0.24. What could go wrong with Lucent Shield itself, what protects against it today, and what is still open.
 
 ## Assets worth protecting
 
@@ -27,4 +27,5 @@ Customer findings (they describe how to attack a customer), the authorization tr
 | 14 | **AI prompt injection** | Not applicable yet: Detective uses fixed rules, no AI | Must be designed in before any AI explanations are added (treat all telemetry as untrusted, no AI-initiated actions) |
 | 15 | **Unauthorised remediation** | Every repair goes through the policy: risk level, approvals by role, the proposer cannot approve high or critical repairs, two approvers and a recovery plan for critical assets, emergency switches per organisation and installation (checked again right before running). Requests to Bash Cloud are signed by Lucent Shield (Ed25519), valid 5 minutes, single use; Bash Cloud refuses them unless the owner allowed repairs, and only on that owner's apps; the owner is emailed each time. One repair per app at a time, at most two attempts, and a failure never triggers another repair | Testing fixes in a sandbox first (Virtual Lab) |
 | 15b | **Stolen Lucent Shield signing key** | The key file is readable by the server only, or comes from `LUCENT_SIGNING_KEY`; Bash Cloud still requires the owner's permission and limits actions to six reversible-or-recoverable ones | Pin the key in Bash Cloud with `BASHCLOUD_LUCENT_PUBLIC_KEY`; key rotation |
+| 15c | **Misleading compliance evidence** (a customer showing an auditor a status the records do not support) | Statuses come only from the organisation's own records; a person can never mark an evidence-based control as met, only add a statement where the control asks for one; statements need an owner or admin, carry their name and expire; every statement, withdrawal and export is in the Trust Ledger; exports carry the ledger head so their date can be checked; the word "compliant" is never used, and a test checks it | A signed export (Lucent Shield key) so an auditor can check a copy was not edited |
 | 16 | **Data loss** | Data on a persistent disk; SQLite WAL mode; the old JSON files are kept after import | Scheduled backups of `lucent.db` with restore tests |

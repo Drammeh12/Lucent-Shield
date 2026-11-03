@@ -108,6 +108,7 @@ window.LucentWorkspace = function (h) {
     "org.created": "Organisation created", "org.renamed": "Organisation renamed", "org.deleted": "Organisation deleted",
     "member.invited": "Member invited", "member.joined": "Member joined", "member.removed": "Member removed", "member.left": "Member left", "member.role-changed": "Role changed", "member.invite-cancelled": "Invitation cancelled", "member.invite-declined": "Invitation declined",
     "plan.changed": "Plan changed", "ledger.verified": "Ledger checked", "ledger.exported": "Ledger exported", "ledger.started": "Ledger started", "data.imported": "Data moved into the database",
+    "compliance.exported": "Compliance evidence exported", "compliance.attested": "Compliance statement made", "compliance.not_applicable": "Control marked not applicable", "compliance.withdrawn": "Compliance statement withdrawn",
     "remediation.proposed": "Repair proposed", "remediation.approved": "Repair approved", "remediation.succeeded": "Repair done", "remediation.failed": "Repair failed", "remediation.rejected": "Repair rejected", "remediation.cancelled": "Repair cancelled", "remediation.blocked": "Repair blocked",
     "automation.org-off": "Repairs stopped (emergency switch)", "automation.org-on": "Repairs allowed again", "automation.policy-changed": "Repair policy changed", "automation.global-off": "All repairs stopped by the platform admin", "automation.global-on": "Repairs allowed again by the platform admin",
     "incident.opened": "Incident opened", "incident.confirmed": "Security incident confirmed", "incident.classified": "Incident reclassified", "incident.resolved": "Incident resolved", "incident.investigating": "Incident investigation started", "incident.open": "Incident reopened",
@@ -501,5 +502,60 @@ window.LucentWorkspace = function (h) {
     const un = d.querySelector("#rUndo"); if (un) un.onclick = () => act("undo");
   }
 
-  return { orgView, ledgerView, integrationsView, invitesBanner, wireInvites, sso, protectView, findingsView, openFinding, incidentsView, healerView, openRemediation };
+  /* ---------------- Compliance evidence ---------------- */
+  const CSTAT = { met: "secure", partly: "at_risk", gap: "exposed", attestation_needed: "at_risk", not_applicable: "new" };
+  const ESTAT = { pass: ["secure", "Pass"], partial: ["at_risk", "Partly"], fail: ["exposed", "Fail"], no_data: ["new", "No data"] };
+  async function complianceView(el, ctx, fw = "iso27001") {
+    el.innerHTML = `<div class="empty">Loading…</div>`;
+    let d;
+    try { d = await api(`/api/v1/compliance?framework=${fw}`); } catch (ex) { el.innerHTML = `<div class="empty">${esc(ex.message)}</div>`; return; }
+    const F = d.frameworks[fw], S = d.summary, T = d.statusText;
+    const tile = (n, label, cls = "") => `<div class="ftile ${cls}"><div class="n">${n}</div><div class="l">${label}</div></div>`;
+    const prev = d.history[1];
+    el.innerHTML = `
+      <div class="pg-head"><div><h2>Compliance evidence</h2><p class="muted">Controls from four frameworks, each linked to what Lucent Shield's own records show: two-step login, roles, assessments, monitoring, findings and how fast they are fixed, incidents, repairs and the Trust Ledger. Some controls also need a statement from your organisation.</p></div>
+        <div class="pg-act">${d.canExport ? `<a class="ghost small" href="/api/v1/compliance/export?framework=${fw}&format=md" download>Export (Markdown)</a><a class="ghost small" href="/api/v1/compliance/export?framework=${fw}&format=json" download>Export (JSON)</a>` : ""}</div></div>
+      <div class="ctabs" role="tablist">${Object.entries(d.frameworks).map(([k, v]) => `<button type="button" role="tab" aria-selected="${k === fw}" class="${k === fw ? "on" : ""}" data-fw="${k}">${esc(v.name)}</button>`).join("")}</div>
+      <div class="pnl note-pnl">${ic("key", 16)}<div><b>${esc(F.name)} ${esc(F.version)}.</b> ${esc(F.note)} ${esc(d.disclaimer)}</div></div>
+      <div class="ftiles">
+        ${tile(S.met, T.met, S.met ? "ok" : "")}${tile(S.partly, T.partly)}${tile(S.gap, "Gaps", S.gap ? "bad" : "ok")}${tile(S.attestation_needed, T.attestation_needed)}
+      </div>
+      ${prev ? `<p class="faint small">On ${new Date(prev.at).toLocaleDateString()}: ${prev.summary.met} supported, ${prev.summary.gap} gaps.</p>` : ""}
+      <div class="pnl adm-block"><div class="adm-table"><table><thead><tr><th>Control</th><th>What it asks</th><th>Status</th></tr></thead><tbody>
+        ${d.controls.map((c) => `<tr class="click" data-cid="${esc(c.id)}"><td class="cref"><b class="mono">${esc(c.ref)}</b><div class="sub">${esc(c.title)}</div></td><td>${esc(c.plain)}</td><td><span class="tag ${CSTAT[c.status]}">${esc(T[c.status])}</span>${c.attestationState?.expired ? `<div class="sub">Statement expired</div>` : ""}</td></tr>`).join("")}
+      </tbody></table></div></div>`;
+    el.querySelectorAll("[data-fw]").forEach((b) => { b.onclick = () => complianceView(el, ctx, b.dataset.fw); });
+    el.querySelectorAll("[data-cid]").forEach((r) => { r.onclick = () => openControl(d.controls.find((c) => c.id === r.dataset.cid), d, () => complianceView(el, ctx, fw)); });
+  }
+
+  function openControl(c, d, onChange) {
+    const st = c.attestationState, na = c.notApplicable;
+    const dr = h.drawer(`<h2>${esc(c.ref)} ${esc(c.title)}</h2>
+      <div class="sub">${esc(d.frameworks[c.framework].name)} ${esc(d.frameworks[c.framework].version)}</div>
+      <div class="fmeta"><span class="tag ${CSTAT[c.status]}">${esc(d.statusText[c.status])}</span></div>
+      <p>${esc(c.plain)}</p>
+      <h3 class="fh3">Evidence from Lucent Shield</h3>
+      <ul class="evlist">${c.evidence.map((e) => `<li><span class="tag ${ESTAT[e.status][0]}">${ESTAT[e.status][1]}</span><div><b>${esc(e.title)}</b><div class="faint small">${esc(e.detail)}</div></div></li>`).join("")}</ul>
+      ${c.attestation ? `<h3 class="fh3">Statement from your organisation</h3>
+        <p class="faint small">Lucent Shield cannot see this. An owner or admin states it, and it must be renewed every ${c.attestation.validDays} days.</p>
+        <blockquote class="cq">${esc(c.attestation.prompt)}</blockquote>
+        ${st ? `<p>${st.expired ? `<span class="tag exposed">Expired</span>` : `<span class="tag secure">Stated</span>`} by ${esc(st.by)} on ${new Date(st.at).toLocaleDateString()}, ${st.expired ? "expired" : "valid until"} ${new Date(st.expiresAt).toLocaleDateString()}: “${esc(st.statement)}”</p>` : `<p class="faint">Not stated yet.</p>`}
+        ${d.canDecide ? `<label class="lf">What was done, and where the record is kept<textarea id="cAtt" rows="3" maxlength="2000" placeholder="For example: access review on 2 November by the CTO; two former contractors removed; notes in our shared drive."></textarea></label><div class="arow2"><button class="btn small" id="cAttOk" type="button">${st ? "Renew the statement" : "Make the statement"}</button>${st ? `<button class="ghost small" id="cAttW" type="button">Withdraw</button>` : ""}</div>` : ""}` : ""}
+      <h3 class="fh3">Not applicable?</h3>
+      ${na ? `<p>Marked not applicable by ${esc(na.by)} on ${new Date(na.at).toLocaleDateString()}: “${esc(na.reason)}”</p>${d.canDecide ? `<button class="ghost small" id="cNaW" type="button">Make it applicable again</button>` : ""}`
+        : d.canDecide ? `<label class="lf">Reason it does not apply to your organisation<textarea id="cNa" rows="2" maxlength="2000"></textarea></label><button class="ghost small" id="cNaOk" type="button">Mark not applicable</button>` : `<p class="faint small">Only an owner or admin can decide this.</p>`}
+      <div class="err" id="cErr" role="alert"></div>`);
+    const err = dr.querySelector("#cErr");
+    const send = async (method, kind, text) => {
+      try { await api("/api/v1/compliance/statements", { method, body: { controlId: c.id, kind, text } }); dr.close(); onChange(); }
+      catch (ex) { err.textContent = ex.message; }
+    };
+    const on = (id, fn) => { const b = dr.querySelector(id); if (b) b.onclick = fn; };
+    on("#cAttOk", () => send("POST", "attestation", dr.querySelector("#cAtt").value));
+    on("#cAttW", () => send("DELETE", "attestation"));
+    on("#cNaOk", () => send("POST", "not_applicable", dr.querySelector("#cNa").value));
+    on("#cNaW", () => send("DELETE", "not_applicable"));
+  }
+
+  return { orgView, ledgerView, integrationsView, invitesBanner, wireInvites, sso, protectView, findingsView, openFinding, incidentsView, healerView, openRemediation, complianceView };
 };

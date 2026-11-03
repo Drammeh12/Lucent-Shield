@@ -157,6 +157,19 @@ const MIGRATIONS: string[] = [
      id INTEGER PRIMARY KEY AUTOINCREMENT, remediation_id TEXT NOT NULL REFERENCES remediations(id) ON DELETE CASCADE,
      at TEXT NOT NULL, actor_email TEXT, kind TEXT NOT NULL, text TEXT NOT NULL
    );`,
+
+  // 7: Compliance: people's attestations and "not applicable" decisions, and snapshots over time.
+  `CREATE TABLE compliance_statements (
+     id TEXT PRIMARY KEY, org_id TEXT NOT NULL REFERENCES orgs(id) ON DELETE CASCADE,
+     control_id TEXT NOT NULL, kind TEXT NOT NULL CHECK (kind IN ('attestation','not_applicable')),
+     statement TEXT NOT NULL, by_id TEXT, by_email TEXT NOT NULL, at TEXT NOT NULL, expires_at TEXT, withdrawn_at TEXT
+   );
+   CREATE INDEX compliance_statements_org ON compliance_statements(org_id, control_id);
+   CREATE TABLE compliance_snapshots (
+     id TEXT PRIMARY KEY, org_id TEXT NOT NULL REFERENCES orgs(id) ON DELETE CASCADE,
+     at TEXT NOT NULL, framework TEXT NOT NULL, summary TEXT NOT NULL
+   );
+   CREATE INDEX compliance_snapshots_org ON compliance_snapshots(org_id, framework, at);`,
 ];
 
 function migrate(): void {

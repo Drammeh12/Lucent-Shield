@@ -656,3 +656,16 @@ tr.click { cursor: pointer; } tr.click:hover td { background: rgba(255,255,255,.
 .rform { display: grid; gap: 8px; } .rform select, .rform input, .rform textarea { background: var(--panel2); color: var(--text); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; font: 13px var(--font); }
 .arow2 { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-end; margin: 12px 0; } .arow2 .lf { flex-basis: 100%; }
 .repair-link { margin: 0 6px 6px 0; }
+
+/* Compliance evidence */
+.ctabs { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; border-bottom: 1px solid var(--line); }
+.ctabs button { background: none; border: 0; border-bottom: 2px solid transparent; color: var(--muted); font: 600 13px var(--font); padding: 9px 12px; cursor: pointer; margin-bottom: -1px; }
+.ctabs button.on { color: var(--text); border-bottom-color: var(--green); }
+.ctabs button:focus-visible { outline: 2px solid var(--green); outline-offset: 2px; }
+.evlist { list-style: none; padding: 0; margin: 0 0 10px; display: grid; gap: 10px; }
+.evlist li { display: grid; grid-template-columns: 74px 1fr; gap: 10px; align-items: start; }
+.evlist .tag { justify-self: start; }
+.cq { margin: 8px 0; padding: 10px 12px; border-left: 3px solid var(--line); background: var(--panel2); border-radius: 0 8px 8px 0; font-style: italic; }
+.drawer .lf { display: grid; gap: 6px; margin: 10px 0; font-size: 12.5px; color: var(--muted); font-weight: 600; }
+.drawer .lf textarea { width: 100%; background: var(--panel2); color: var(--text); border: 1px solid var(--line); border-radius: 8px; padding: 9px 10px; font: 400 13.5px/1.5 var(--font); resize: vertical; }
+.cref { min-width: 190px; word-break: normal; overflow-wrap: normal; }

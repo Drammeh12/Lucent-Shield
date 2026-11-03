@@ -42,6 +42,7 @@
     finger: `<path d="M7 11a4 4 0 0 1 8 0v3M9 11v4M13 11v5M5 12v2M17 12v2"/>`,
     db: `<ellipse cx="11" cy="5" rx="7" ry="2.6"/><path d="M4 5v12c0 1.4 3.1 2.6 7 2.6s7-1.2 7-2.6V5"/><path d="M4 11c0 1.4 3.1 2.6 7 2.6s7-1.2 7-2.6"/>`,
     server: `<rect x="3" y="4" width="16" height="6" rx="1.5"/><rect x="3" y="12" width="16" height="6" rx="1.5"/><path d="M6.5 7h.01M6.5 15h.01"/>`,
+    check: `<rect x="3" y="3" width="16" height="16" rx="3"/><path d="M7 11.5l3 3 5-6"/>`,
     key: `<circle cx="7.5" cy="14.5" r="4"/><path d="M10.5 11.5 19 3M15 7l3 3M17 5l2 2"/>`,
   };
   const ic = (n, w = 18) => `<svg width="${w}" height="${w}" viewBox="0 0 22 22" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">${ICON[n] || ""}</svg>`;
@@ -74,7 +75,7 @@
 
   // ---------- shell ----------
   function shell() {
-    const nav = [["dashboard", "home", "Dashboard"], ["assets", "assets", "Assets"], ["findings", "alert", "Findings"], ["incidents", "radar", "Incidents"], ["remediation", "server", "Remediation"], ["reports", "reports", "Activity"], ["org", "key", "Organisation"], ["ledger", "shield", "Trust Ledger"], ["integrations", "server", "Integrations"], ["settings", "gear", "Settings"]];
+    const nav = [["dashboard", "home", "Dashboard"], ["assets", "assets", "Assets"], ["findings", "alert", "Findings"], ["incidents", "radar", "Incidents"], ["remediation", "server", "Remediation"], ["compliance", "check", "Compliance"], ["reports", "reports", "Activity"], ["org", "key", "Organisation"], ["ledger", "shield", "Trust Ledger"], ["integrations", "server", "Integrations"], ["settings", "gear", "Settings"]];
     if (ADMIN) nav.push(["admin", "key", "Admin"]);
     root.innerHTML = `<div class="app">
       <aside class="side">
@@ -199,6 +200,7 @@
     else if (VIEW === "findings") W.findingsView(el, ctxNow());
     else if (VIEW === "incidents") W.incidentsView(el, ctxNow());
     else if (VIEW === "remediation") W.healerView(el, ctxNow());
+    else if (VIEW === "compliance") W.complianceView(el, ctxNow());
     if (VIEW === "dashboard") wireDashboard();
     // Invitations, and a clear note when this role cannot change anything.
     const notes = W.invitesBanner(INVITES) + (ORG && !can("assets.write") ? `<div class="pnl note-pnl">${ic("key", 16)}<div>You have <b>${esc(ROLE)}</b> access to <b>${esc(ORG.name)}</b>: you can look, but not scan or change anything.</div></div>` : "");

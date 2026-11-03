@@ -95,6 +95,17 @@ Repairs on apps hosted on Bash Cloud: `shield.block` and `restart` (low risk), `
 
 Repair requests to Bash Cloud (`POST <Bash Cloud>/api/lucent/actions`) are `ls1.<base64url JSON>.<signature>` with `{iss: "lucent-shield", aud: "bashcloud", typ: "action", iat, exp, jti, sub, serviceId, action, params, remediation, risk}`, valid at most 5 minutes and used once. Bash Cloud also requires that the app's owner activated Lucent Shield and turned on "Allow Lucent Shield to carry out approved repairs", and emails the owner after each repair.
 
+## Compliance evidence
+
+Controls from ISO/IEC 27001:2022 (`iso27001`), SOC 2 (`soc2`), NIST CSF 2.0 (`nistcsf`) and Nigeria's Data Protection Act 2023 (`ndpa`). Each control's status comes from checks over the organisation's own records, plus, for some controls, a statement by an owner or admin that expires. Statuses: `met` (evidence supports it), `partly`, `gap`, `attestation_needed`, `not_applicable`. There is no "compliant" status: this is evidence, not an audit or a certification.
+
+| Method and path | Permission | What it does |
+|---|---|---|
+| `GET /api/v1/compliance?framework=` | view | Every control with its status, evidence (each check `pass`, `partial`, `fail` or `no_data` with the reason), statements, a summary, daily history and the disclaimer |
+| `POST /api/v1/compliance/statements` | owner or admin | `{controlId, kind: attestation or not_applicable, text}`. Text of at least 15 characters is kept as evidence. Attestations only on controls that ask for one; they expire (90 days for access reviews, 365 otherwise) |
+| `DELETE /api/v1/compliance/statements` | owner or admin | `{controlId, kind}`: withdraws it |
+| `GET /api/v1/compliance/export?framework=&format=md or json` | ledger.read | Evidence pack with the Trust Ledger head hash; recorded in the ledger as `compliance.exported` |
+
 ## Trust Ledger
 
 | Method and path | Permission | What it does |

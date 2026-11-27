@@ -176,7 +176,8 @@ server.headersTimeout = 65_000;
 upgradeTasks();
 // Self-Healer proposes repairs for incidents it can act on.
 incidentHooks.push((inc) => { suggest(inc); });
-server.listen(PORT, () => {
+// LUCENT_HOST=127.0.0.1 keeps it reachable only through a proxy on the same server (Caddy, nginx).
+server.listen(PORT, (process.env.LUCENT_HOST ?? "").trim() || undefined, () => {
   console.log(`Lucent Shield v${VERSION} running on http://localhost:${PORT}`);
   if (IMPORTED) console.log(`  moved the old data files into the database: ${JSON.stringify(IMPORTED)}`);
   if (!ADMIN_EMAIL) console.log("  no admin yet: set LUCENT_ADMIN_EMAIL (and LUCENT_ADMIN_PASSWORD to create that account)");

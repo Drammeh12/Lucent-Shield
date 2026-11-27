@@ -52,7 +52,11 @@ In the dashboard, open an asset's report and choose **Full assessment report (PD
 
 ## Guided video
 
-A narrated, animated walkthrough explains every part of the app: creating an account, the dashboard, choosing a scan, giving permission, proving you own a website, the live scan, the fixes and the report, Monitor and what the padlock colours mean, shielding on Bash Cloud, alerts and activity, the Assets page, and two-step login. Open it with **Watch how Lucent Shield works** on the log in and sign-up pages, or **How it works** at the top of the dashboard. It also opens once by itself after a new account is created. Captions are always shown; the voice can be switched off.
+A narrated, animated walkthrough explains every part of the app: creating an account, the dashboard, choosing a scan, giving permission, proving you own a website, the live scan, the fixes and the report, Monitor and what the padlock colours mean, shielding on Bash Cloud, alerts and activity, the Assets page, and two-step login. Open it with **Watch how Lucent Shield works** on the log in and sign-up pages, or **How it works** at the top of the dashboard. It also opens once by itself after a new account is created. Captions are always shown; the voice can be switched off. On a phone, the demo phone sits above the presenter.
+
+## For companies
+
+The company guide at `/companies` is the playbook for making Lucent Shield part of how a company works: who owns it, the role to give each person, departments, how to connect websites, code, clouds, servers and your own apps, and the daily, weekly, monthly and quarterly routine. A second video, **Lucent Shield for companies**, acts it out for an example bank. Both are linked from the Organisation page, Settings and the sign-in page.
 
 ## Only test what you own
 
@@ -125,7 +129,7 @@ Settings you pass through the environment:
 - `LUCENT_LEDGER_KEY`: a long random secret that signs the Trust Ledger's checkpoints. If unset, a key file is created in the data directory; setting it as a secret variable is stronger.
 - `LUCENT_BASHCLOUD_URL`: Bash Cloud's address (for example `https://bashcloud.example`). Turns on single sign-on from Bash Cloud, signed deployment events and Bash Cloud prices.
 - `LUCENT_BASHCLOUD_PUBLIC_KEY`: optional. Pins Bash Cloud's signing key (copy `key` from `<Bash Cloud>/.well-known/bashcloud-signing-key`) instead of fetching it.
-- `LUCENT_CONTACT_EMAIL`: where customers are told to write about Enterprise, Sovereign and MSSP, or to pay by other means.
+- `LUCENT_CONTACT_EMAIL`: where customers are told to write about Enterprise, Sovereign and MSSP, or to pay by other means (default `saleem@bashcloud.io`).
 - `LUCENT_PAYSTACK_SECRET_KEY`: turns on online payment through Paystack (card, bank transfer, USSD). Set the webhook address in your Paystack dashboard to `<your address>/api/v1/billing/paystack`. Owners pay from Plans; the plan switches on only when Paystack confirms the exact amount. `LUCENT_PAYSTACK_USD=1` also offers dollars, if your Paystack account takes them. Without a key, the platform admin switches plans on by hand.
 - `LUCENT_PRICES`, `LUCENT_BASHCLOUD_DISCOUNT`: change prices (for example `{"starter":{"ngn":6000,"usd":5}}`) and the Bash Cloud discount in percent (default 25).
 - `LUCENT_LIMITS=off`: no plan limits (a private installation).

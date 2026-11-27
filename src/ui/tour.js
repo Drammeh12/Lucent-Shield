@@ -2,6 +2,7 @@
  * Lucent Shield's guided video: the presenter explains, the phone shows each
  * step being done. Opened with LucentTour.open() from the log in and sign-up
  * pages, the top bar, and once automatically after a new account is created.
+ * LucentTour.open({ company: true }) plays the company version instead.
  */
 (function () {
   "use strict";
@@ -260,11 +261,189 @@
     ];
   }
 
+  /** The company video: setting Lucent Shield up so it becomes part of how a team works. */
+  function companyScenes() {
+    const el = window.Guide.el;
+    const bar = (title, right) => el("div", { class: "ls-bar" }, el("img", { src: "/guide-mark.png", alt: "" }), el("span", { text: title || "Lucent Shield" }), right ? el("span", { class: "r", text: right }) : null);
+    const body = (...kids) => el("div", { class: "ls-body" }, ...kids);
+    const btn = (text, cls = "") => el("div", { class: `ls-btn ${cls}`, text });
+    const hidden = (n) => { n.classList.add("g-hide"); return n; };
+    const row = (dot, title, meta, tag, tagCls) => el("div", { class: "ls-row" }, el("span", { class: `ls-dot ${dot}` }), el("div", {}, el("div", { text: title }), meta ? el("div", { class: "m", text: meta }) : null), tag ? el("span", { class: `ls-tag ${tagCls || ""}`, text: tag }) : null);
+    const input = () => el("div", { class: "ls-input" });
+    const toast = (text) => hidden(el("div", { class: "ls-toast", text }));
+    const showRows = async (screen, api, rows, ms = 600) => { for (const r of rows) await api.reveal(r, ms); };
+
+    return [
+      {
+        title: "Lucent Shield for companies",
+        pose: "wave",
+        say: "Hello! This video is for companies. It shows how to set Lucent Shield up so it becomes part of how your team works every day: who does what, how everything you run gets connected, and the routine that keeps you safe. Let's set up a company together.",
+        async build(screen, api) {
+          const hero = el("div", { class: "ls-hero" }, el("img", { src: "/guide-mark.png", alt: "" }), el("h3", { text: "For companies" }), el("p", { text: "Set up · Connect · Run it every week" }), toast("Kola Bank, step by step"));
+          screen.append(hero);
+          await api.wait(1400);
+          await api.reveal(hero.lastChild);
+        },
+      },
+      {
+        title: "1. One organisation for the company",
+        pose: "point",
+        say: "Step one. The owner, usually the head of IT or security, opens Organisation and creates one organisation for the company, for example Kola Bank. Everything the company protects lives there, apart from anyone's personal workspace. Only owners can pay for the plan or delete the organisation.",
+        async build(screen, api) {
+          const name = input();
+          const go = btn("Create organisation");
+          screen.append(bar("Organisation", "Owner"), body(el("div", { class: "ls-h", text: "New organisation" }), name, go));
+          await api.wait(800);
+          await api.type(name, "Kola Bank", 70);
+          await api.tap(go);
+          screen.querySelector(".ls-body").append(toast("✓ Kola Bank created. You are its owner."));
+          await api.reveal(screen.querySelector(".ls-toast"));
+        },
+      },
+      {
+        title: "2. Invite the team with the right role",
+        pose: "think",
+        say: "Step two. Invite your people by email, each with the role that matches their job. Admins manage members and settings. Security staff add, scan and monitor. Auditors read everything, including the Trust Ledger, but change nothing. Viewers only read. The server checks the role on every action, so people can only do their part.",
+        async build(screen, api) {
+          const rows = [
+            row("g", "tunde@kolabank.ng", "Manages members and settings", "Admin", "g"),
+            row("c", "ifeoma@kolabank.ng", "Adds, scans, monitors, fixes", "Security", "a"),
+            row("a", "audit@kolabank.ng", "Reads everything, changes nothing", "Auditor", ""),
+            row("", "ceo@kolabank.ng", "Reads assets and reports", "Viewer", ""),
+          ].map(hidden);
+          screen.append(bar("Organisation", "Invite"), body(...rows));
+          await api.wait(600);
+          await showRows(screen, api, rows, 750);
+        },
+      },
+      {
+        title: "3. Departments",
+        pose: "point",
+        say: "Step three, for bigger companies. Create departments, like Engineering, Payments or Branches, and add people to them. A member placed in a department sees only that department's systems, so each team focuses on what it runs and nobody wanders into what is not theirs.",
+        async build(screen, api) {
+          const rows = [row("c", "Engineering", "6 people · 9 assets"), row("g", "Payments", "3 people · 4 assets"), row("a", "Branches", "2 people · 12 assets")].map(hidden);
+          screen.append(bar("Departments"), body(...rows, hidden(btn("Add a department", "ghost"))));
+          await showRows(screen, api, [...rows, screen.querySelector(".ls-btn")], 650);
+        },
+      },
+      {
+        title: "4. Add everything you run",
+        pose: "think",
+        say: "Step four: add everything the company runs. Code repositories. Websites, after proving you own each one. Cloud accounts on AWS, Azure and Google Cloud. Servers and clusters, through a small agent. And your own applications, through our SDKs. Put each in its department as you add it.",
+        async build(screen, api) {
+          const rows = [
+            row("g", "kolabank.ng", "Website · ownership proven", "Web", "g"),
+            row("g", "kola-mobile-api", "Code · GitHub", "Code", "g"),
+            row("c", "AWS production", "Cloud · read-only role", "Cloud", "a"),
+            row("c", "core-banking-01", "Server · Docker agent", "Server", "a"),
+            row("a", "internet-banking app", "App · SDK key", "App", ""),
+          ].map(hidden);
+          screen.append(bar("Assets", "Add"), body(...rows));
+          await showRows(screen, api, rows, 620);
+        },
+      },
+      {
+        title: "5. Clouds without passwords",
+        pose: "point",
+        say: "Connect clouds the safe way. On AWS, you create a read-only role that trusts Lucent Shield, with an external ID made just for your company. On Azure and Google Cloud, your cloud trusts Lucent Shield directly, so no secret is ever handed over. Lucent Shield can read your settings but never change them.",
+        async build(screen, api) {
+          const l = el("div", { class: "ls-log" });
+          screen.append(bar("Integrations", "Cloud"), body(el("div", { class: "ls-h", text: "Connect AWS" }), el("div", { class: "ls-mono", text: "External ID: kolabank-7f3a…" }), l));
+          const lines = ["› Role: SecurityAudit (read only)", "✓ Role assumed", "✓ 10 kinds of check", "✓ Nothing can be changed by Lucent Shield"];
+          for (const t of lines) { l.append(hidden(el("div", { text: t }))); await api.reveal(l.lastChild, 560); }
+        },
+      },
+      {
+        title: "6. Servers and your own apps",
+        pose: "point",
+        say: "For servers, copy one command onto the server. It starts a small agent that only reads Docker or Kubernetes settings and reports them. For your own applications, make an app key and add a few lines with our SDK for Node.js, Python, Go or Java. Then Detective can see password guessing and attacks inside your app.",
+        async build(screen, api) {
+          const cmd = el("div", { class: "ls-mono", text: "" });
+          screen.append(bar("Servers"), body(el("div", { class: "ls-h", text: "Run this on the server" }), cmd, hidden(row("g", "core-banking-01", "Reporting · 14 containers", "Online", "g")), hidden(el("div", { class: "ls-mono", text: "shield.loginFailed({ user, ip })" }))));
+          await api.wait(600);
+          await api.type(cmd, "docker run … lucent-agent", 40);
+          const [, , r, sdk] = screen.querySelector(".ls-body").children;
+          await api.reveal(r);
+          await api.reveal(sdk);
+        },
+      },
+      {
+        title: "7. Monitor, and send alerts to the team",
+        pose: "cheer",
+        say: "Turn monitoring on for every asset. Lucent Shield checks again every few hours and alerts you when something changes. Alerts land on the bell for everyone in the organisation. If your company runs Lucent Shield on its own servers, alerts can also go straight to a Slack or Discord channel, so the right people see them at once.",
+        async build(screen, api) {
+          const rows = [row("r", "kolabank.ng: new HIGH finding", "just now"), row("a", "AWS: a storage bucket became public", "1h ago"), row("g", "Monitoring on for 29 assets", "today")].map(hidden);
+          screen.append(bar("Alerts", "🔔 2"), body(...rows));
+          await showRows(screen, api, rows, 700);
+        },
+      },
+      {
+        title: "8. Daily: give every finding an owner",
+        pose: "think",
+        say: "Now the routine. Each morning the security lead opens Findings and gives every new problem to a person, who moves it to In progress. Nobody can simply say it is fixed: Lucent Shield marks a finding fixed only when the next scan proves it is gone. Accepting a risk needs a written reason and an owner or admin.",
+        async build(screen, api) {
+          const f = row("r", ".env file is public on kolabank.ng", "Open · no owner yet", "HIGH", "r");
+          screen.append(bar("Findings", "12 open"), body(f, hidden(row("a", "Missing Content-Security-Policy", "In progress · Ifeoma", "MED", "a"))));
+          await api.wait(700);
+          await api.tap(f);
+          f.querySelector(".m").textContent = "In progress · Ifeoma";
+          await api.reveal(screen.querySelector(".ls-body").lastChild);
+          await api.wait(700);
+          f.querySelector(".m").textContent = "Fixed · confirmed by the next scan";
+          f.querySelector(".ls-dot").className = "ls-dot g";
+        },
+      },
+      {
+        title: "9. When an attack starts: incidents",
+        pose: "point",
+        say: "When Detective sees an attack, like password guessing on your banking app or a server suddenly exposed, it opens an incident with a timeline of what happened. One person takes it, works it, and closes it with what was done. Fixes that change your systems need approval, and a high-risk fix needs a second person who did not propose it.",
+        async build(screen, api) {
+          const rows = [row("r", "Possible account takeover", "internet-banking app · 2 min ago", "High", "r"), row("a", "Someone is trying pages they may not open", "kolabank.ng · 1h ago", "Medium", "a")].map(hidden);
+          const fix = hidden(row("c", "Proposed fix: block the address", "Needs approval by an admin", "Approve", "g"));
+          screen.append(bar("Incidents"), body(...rows, fix));
+          await showRows(screen, api, [...rows, fix], 700);
+          await api.tap(fix);
+        },
+      },
+      {
+        title: "10. Audits and compliance",
+        pose: "point",
+        say: "For audits, the Compliance page gathers evidence from what Lucent Shield really sees, against ISO 27001, SOC 2, the NIST framework and the Nigeria Data Protection Act. Every scan, permission, change and approval is in the Trust Ledger, which cannot be edited. Give your auditor the Auditor role and let them export it. It is evidence for the auditor, not a certificate.",
+        async build(screen, api) {
+          const rows = [row("g", "ISO/IEC 27001", "Evidence from your scans and records"), row("g", "Nigeria Data Protection Act", "Evidence from your scans and records"), row("c", "Trust Ledger", "Checked: no entry changed", "Export", "g")].map(hidden);
+          screen.append(bar("Compliance"), body(...rows));
+          await showRows(screen, api, rows, 750);
+        },
+      },
+      {
+        title: "11. Your weekly rhythm",
+        pose: "think",
+        say: "Make it a habit. Every day, check new incidents and alerts. Every week, review open findings with the team and the owner of each one. Every month, download the assessment report for management and look at compliance. Every three months, review who has access and remove anyone who left.",
+        async build(screen, api) {
+          const rows = [row("r", "Every day", "Incidents and alerts"), row("a", "Every week", "Open findings, one owner each"), row("c", "Every month", "Report for management, compliance"), row("g", "Every 3 months", "Who has access, remove leavers")].map(hidden);
+          screen.append(bar("The routine"), body(...rows));
+          await showRows(screen, api, rows, 750);
+        },
+      },
+      {
+        title: "You're set up",
+        pose: "cheer",
+        say: "That's it. One organisation, the right roles, everything connected, monitoring on, and a routine the team follows. You can read all of this, step by step, on the company guide page, and watch this video again any time. Welcome aboard!",
+        async build(screen, api) {
+          const hero = el("div", { class: "ls-hero" }, el("img", { src: "/guide-mark.png", alt: "" }), el("h3", { text: "Your company is set up" }), el("p", { text: "Read the guide at /companies" }));
+          screen.append(hero);
+          await api.wait(1200);
+          api.hideTap();
+        },
+      },
+    ];
+  }
+
   function open(opts) {
     if (!window.Guide) return null;
     return window.Guide.open({
-      title: "How Lucent Shield works",
-      scenes: scenes(),
+      title: opts && opts.company ? "Lucent Shield for companies" : "How Lucent Shield works",
+      scenes: opts && opts.company ? companyScenes() : scenes(),
       logo: "/guide-mark.png",
       logoBare: true,
       chestText: "Lucent Shield",

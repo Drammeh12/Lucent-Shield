@@ -188,7 +188,7 @@ export function planView(org: Org, platformAdmin: boolean, monitoredNow: number,
     community: COMMUNITY,
     editions: editions().map((ed) => ({ ...ed, monthly: quote(org, ed.code, "monthly"), annual: quote(org, ed.code, "annual") })),
     payments: false,
-    contact: (process.env.LUCENT_CONTACT_EMAIL ?? "").trim() || null,
+    contact: (process.env.LUCENT_CONTACT_EMAIL ?? "").trim() || "saleem@bashcloud.io",
   };
 }
 

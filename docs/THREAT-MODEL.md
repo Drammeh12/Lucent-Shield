@@ -1,6 +1,6 @@
 # Lucent Shield threat model
 
-Version 0.32. What could go wrong with Lucent Shield itself, what protects against it today, and what is still open.
+Version 0.33. What could go wrong with Lucent Shield itself, what protects against it today, and what is still open.
 
 ## Assets worth protecting
 

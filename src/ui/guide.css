@@ -174,3 +174,24 @@ body.g-lock { overflow: hidden; }
 .ls-lock svg { width: 82px; height: 92px; }
 .ls-seg.three { grid-template-columns: 1fr 1fr 1fr; } .ls-seg.three div { font-size: 8.5px; } .ls-seg.three div b { font-size: 9.5px; }
 .ls-url { justify-content: center; color: #2fe6a6; } .ls-url .sl { font-size: 12px; }
+
+/* Phones: the demo phone first, then the presenter, smaller, with the words beside them. */
+@media (max-width: 720px) {
+  .g-modal { padding: 8px; }
+  .g-card { max-height: calc(100dvh - 16px); }
+  .g-top { padding: 10px 12px 0; }
+  .g-stage { grid-template-columns: 1fr; gap: 10px; padding: 6px 12px 8px; min-height: 0; }
+  .g-device { order: -1; }
+  .g-phone { width: 244px; height: 420px; border-radius: 30px; padding: 10px; }
+  .g-notch { top: 9px; width: 70px; height: 15px; }
+  .g-screen { border-radius: 20px; }
+  .g-presenter { grid-template-columns: 82px 1fr; align-items: start; gap: 10px; }
+  .g-char { width: 82px; height: 113px; }
+  .g-talk { align-self: start; gap: 6px; }
+  .g-bubble { font-size: 14px; line-height: 1.45; padding: 10px 12px; max-height: 168px; overflow-y: auto; }
+  .g-bubble::before { bottom: auto; top: 18px; }
+  .g-progress { margin: 0 12px; }
+  .g-controls { padding: 10px 12px; }
+  .g-chapters { flex-wrap: nowrap; overflow-x: auto; padding: 0 12px 14px; }
+  .g-chapters button { white-space: nowrap; }
+}

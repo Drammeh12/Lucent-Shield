@@ -882,6 +882,7 @@
       ${ADMIN ? `<div class="kv"><span class="k">Auto re-scan</span><span>On the server schedule (<code>LUCENT_SCAN_INTERVAL_MIN</code>)</span></div>
       <div class="kv"><span class="k">Alerts webhook</span><span>Set <code>LUCENT_ALERT_WEBHOOK</code> to also send to Slack/Discord</span></div>` : ""}
       <div class="kv"><span class="k">Guided video</span>${watchBtn("watchSet", "Watch how it works")}</div>
+      <div class="kv"><span class="k">For companies</span><span><button class="ghost small" id="watchCo" type="button">Company video</button> <a class="ghost small" href="/companies" target="_blank" rel="noopener">Company guide</a></span></div>
       <div class="kv"><span class="k">Signed in</span><button class="btn" id="logout" style="padding:7px 14px">Log out</button></div>
     </div>
     <div class="set twostep" id="twoStep">
@@ -910,6 +911,7 @@
     const b = document.getElementById("logout");
     if (b) b.onclick = async () => { if (polling) clearInterval(polling); await api("/api/logout", { method: "POST" }); boot(); };
     const w = document.getElementById("watchSet"); if (w) w.onclick = watchGuide;
+    const wc = document.getElementById("watchCo"); if (wc) wc.onclick = () => window.LucentTour && window.LucentTour.open({ company: true });
     const sp = document.getElementById("seePlans"); if (sp) sp.onclick = openPlans;
     const da = document.getElementById("delAcct"); if (da) da.onclick = deleteAccount;
     const body = document.getElementById("tsBody");
@@ -1165,7 +1167,7 @@
         : signupsOpen ? `<div class="switch">New to Lucent Shield? <button type="button" id="authSwitch">Create an account</button></div>` : ""}
       <div class="watchrow">${watchBtn("watchLogin", "Watch how Lucent Shield works")}</div>
       ${SHIELDED ? `<div class="selfshield login-ss">${ic("shield", 14)} This page is shielded by Lucent Shield on Bash Cloud</div>` : ""}
-      <div class="foot"><a href="/about">About</a><a href="/terms">Terms</a><a href="/privacy">Privacy</a></div>
+      <div class="foot"><a href="/companies">For companies</a><a href="/about">About</a><a href="/terms">Terms</a><a href="/privacy">Privacy</a></div>
       <div class="cap">Created by Bash Lucent · © 2026</div>
     </div></div>`;
     document.getElementById("watchLogin").onclick = watchGuide;

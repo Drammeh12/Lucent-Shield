@@ -1,0 +1,207 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>For companies · Lucent Shield</title>
+<meta name="description" content="How a company sets up Lucent Shield and makes it part of how its team works: roles, departments, connecting websites, code, clouds, servers and apps, and the daily, weekly and monthly routine.">
+<link rel="icon" href="/logo.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/guide.css">
+<style>
+  :root{--bg:#060a12;--panel:#0d1424;--panel2:#111b30;--line:#192441;--text:#e7edf8;--muted:#8293b4;--blue:#3b82f6;--cyan:#22d3ee;--green:#2fe6a6;--amber:#f5b544;--red:#ff6b7a}
+  *{box-sizing:border-box}
+  html,body{margin:0}
+  body{background:radial-gradient(1100px 650px at 75% -8%,#0c1a2e 0,transparent 55%),var(--bg);color:var(--text);font:16px/1.65 -apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;-webkit-font-smoothing:antialiased}
+  .wrap{max-width:780px;margin:0 auto;padding:36px 18px 70px}
+  .top{display:flex;align-items:center;gap:13px;margin-bottom:30px}
+  .top img{width:46px;height:46px;border-radius:12px}
+  .top .n b{font-size:19px;letter-spacing:.3px;display:block;line-height:1.1}
+  .top .n span{font-size:11px;letter-spacing:3px;color:var(--muted)}
+  h1{font-size:34px;letter-spacing:-.5px;margin:0 0 10px;line-height:1.15}
+  h2{font-size:22px;margin:46px 0 6px;letter-spacing:-.2px}
+  h2 + .when{color:var(--cyan);font-weight:600;font-size:14px;margin:0 0 16px}
+  h3{font-size:16.5px;margin:0 0 6px;color:#fff}
+  p{color:#c3cee4;margin:0 0 14px}
+  .lead{font-size:18px;color:#d6deef}
+  .actions{display:flex;flex-wrap:wrap;gap:10px;margin:22px 0 8px}
+  .btn{display:inline-flex;align-items:center;gap:8px;background:linear-gradient(90deg,var(--blue),#1e40af);color:#fff;font:600 15px/1 inherit;font-family:inherit;text-decoration:none;padding:13px 20px;border-radius:12px;border:0;cursor:pointer}
+  .btn.ghost{background:transparent;border:1px solid var(--line);color:var(--text)}
+  .btn:focus-visible{outline:2px solid var(--cyan);outline-offset:3px}
+  ol.steps{list-style:none;counter-reset:s;padding:0;margin:0}
+  ol.steps > li{counter-increment:s;position:relative;background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:18px 18px 16px 62px;margin:12px 0}
+  ol.steps > li::before{content:counter(s);position:absolute;left:16px;top:16px;width:32px;height:32px;border-radius:50%;background:#12305a;color:var(--cyan);font-weight:700;display:grid;place-items:center;font-size:15px}
+  ol.steps > li p{font-size:15px;margin:0 0 8px;color:#b9c5dc}
+  ol.steps > li p:last-child{margin:0}
+  ul.do{margin:6px 0 0;padding-left:20px;color:#b9c5dc;font-size:15px}
+  ul.do li{margin:4px 0}
+  .who{display:inline-block;font-size:12.5px;color:var(--muted);border:1px solid var(--line);border-radius:999px;padding:1px 10px;margin-left:6px;vertical-align:2px;font-weight:500}
+  .kinds{display:grid;gap:12px}
+  .kind{background:var(--panel);border:1px solid var(--line);border-left:3px solid var(--k,var(--blue));border-radius:14px;padding:16px 18px}
+  .kind p{font-size:15px;margin:0 0 6px;color:#b9c5dc}
+  .kind p:last-child{margin:0}
+  .rhythm{display:grid;grid-template-columns:repeat(2,1fr);gap:12px}
+  .beat{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px 18px}
+  .beat b{display:block;font-size:15px;margin-bottom:6px}
+  .beat ul{margin:0;padding-left:18px;color:#b9c5dc;font-size:14.5px}
+  .beat ul li{margin:3px 0}
+  .t-wrap{overflow-x:auto;border:1px solid var(--line);border-radius:14px}
+  table{border-collapse:collapse;width:100%;font-size:14.5px;min-width:520px}
+  th,td{text-align:left;padding:11px 14px;border-bottom:1px solid var(--line);vertical-align:top}
+  th{background:var(--panel2);color:var(--muted);font-weight:600;font-size:13px}
+  tr:last-child td{border-bottom:0}
+  td:first-child{font-weight:600;white-space:nowrap}
+  .note{background:#0f1d33;border:1px solid #1d3a63;border-radius:14px;padding:14px 16px;font-size:14.5px;color:#c3d3ee;margin:16px 0}
+  code{font:13px ui-monospace,Menlo,monospace;color:var(--green);word-break:break-word}
+  a{color:var(--cyan)}
+  footer{border-top:1px solid var(--line);margin-top:50px;padding-top:22px;color:var(--muted);font-size:13px;display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center}
+  footer a{color:var(--muted);text-decoration:none}
+  footer a:hover{color:var(--text)}
+  footer .sp{flex:1}
+  @media(max-width:620px){h1{font-size:28px}.rhythm{grid-template-columns:1fr}ol.steps > li{padding-left:56px}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="top">
+    <img src="/logo.png" alt="Lucent Shield">
+    <div class="n"><b>Lucent Shield</b><span>SECURITY BEYOND BOUNDARIES</span></div>
+  </div>
+
+  <h1>Setting up Lucent Shield in your company</h1>
+  <p class="lead">This is the playbook for making Lucent Shield part of how your company works, not a tool one person opens now and then. Follow it in order: day one sets up the people, the first week connects everything you run, and the routine keeps it working.</p>
+  <div class="actions">
+    <button class="btn" type="button" id="watchCompany">▶ Watch the company video</button>
+    <a class="btn ghost" href="/">Open Lucent Shield</a>
+  </div>
+
+  <h2>Before you start</h2>
+  <p class="when">About 30 minutes of gathering</p>
+  <ul class="do">
+    <li><b>Choose an owner.</b> Usually the head of IT or security. They create the organisation, choose the plan and pay for it.</li>
+    <li><b>List what you run:</b> your websites and domains, your code repositories, your cloud accounts (AWS, Azure, Google Cloud), your servers, and the applications you built.</li>
+    <li><b>List your people</b> and what each one does: who manages, who fixes, who only needs to read, and who audits.</li>
+    <li><b>Pick a plan with enough seats.</b> Starter is for 3 people, Professional for 10 with team roles, Business for 50 and several organisations. Larger or self-hosted setups are by agreement.</li>
+  </ul>
+
+  <h2>Day one: the organisation and the people</h2>
+  <p class="when">Done by the owner, about an hour</p>
+  <ol class="steps">
+    <li>
+      <h3>Create the company's organisation <span class="who">Owner</span></h3>
+      <p>Sign up, then open <b>Organisation</b> and create one organisation with the company's name. Everything the company protects goes there, separate from anyone's personal workspace.</p>
+    </li>
+    <li>
+      <h3>Secure the owner's account <span class="who">Owner</span></h3>
+      <p>Two-step login is required for everyone. Install Google Authenticator (or any authenticator app), scan the code in Settings, and keep the recovery codes somewhere safe and offline.</p>
+    </li>
+    <li>
+      <h3>Invite people with the right role <span class="who">Owner or admin</span></h3>
+      <p>Invite each person by their work email. Give each the smallest role that lets them do their job (see <a href="#roles">who does what</a> below). The server checks the role on every action, so hiding a button is never the only protection.</p>
+    </li>
+    <li>
+      <h3>Create departments, if you have teams <span class="who">Owner or admin</span></h3>
+      <p>Open <b>Departments</b> and create one for each team that runs its own systems: Engineering, Payments, Branches. A member placed in a department sees only that department's systems. Leave the security lead outside any department so they see everything.</p>
+    </li>
+  </ol>
+
+  <h2>The first week: connect everything you run</h2>
+  <p class="when">Done by the security team, a little each day</p>
+  <p>Add each system as an asset in its department. Start with what faces the internet, then work inwards.</p>
+  <div class="kinds">
+    <div class="kind" style="--k:var(--green)">
+      <h3>Websites</h3>
+      <p>Add the address, then prove you own it once: upload a small file to the site, or add a DNS record, or ask our team to check with you. You can email the steps to your developer from the app. Then scan it and turn on <b>Monitor</b>.</p>
+    </div>
+    <div class="kind" style="--k:var(--blue)">
+      <h3>Code repositories</h3>
+      <p>Paste the GitHub or GitLab address. Lucent Shield looks for leaked passwords and keys, risky code and outdated packages. Private GitHub repositories need a read-only token set by whoever runs the installation; on our hosted service, <a href="mailto:info@bashcloud.io">write to us</a>.</p>
+    </div>
+    <div class="kind" style="--k:var(--amber)">
+      <h3>Cloud accounts</h3>
+      <p><b>AWS:</b> open <b>Integrations</b>, copy the external ID made for your company, and create a role with only the SecurityAudit policy (a ready template is provided). Lucent Shield can read your settings and never change them.</p>
+      <p><b>Azure and Google Cloud:</b> use the "without secrets" option. Your cloud trusts Lucent Shield directly, so no password or key file is handed over. The Integrations page shows the exact values to paste.</p>
+    </div>
+    <div class="kind" style="--k:var(--cyan)">
+      <h3>Servers and Kubernetes clusters</h3>
+      <p>From the server's card, copy one command and run it on the server. A small agent reads Docker settings and reports them; it sends no files, logs or environment variables. For Kubernetes, apply the manifest from the same card: it can only read, never touch secrets, and runs locked down.</p>
+    </div>
+    <div class="kind" style="--k:var(--red)">
+      <h3>Your own applications</h3>
+      <p>On the app's card, choose <b>Connect your app</b> and make a key. Add a few lines with the SDK for Node.js, Python, Go or Java where your app signs people in and refuses requests. Detective then spots password guessing, account takeovers and error spikes. User names are hashed before they leave your servers.</p>
+    </div>
+    <div class="kind" style="--k:var(--green)">
+      <h3>Apps on Bash Cloud</h3>
+      <p>Link your Bash Cloud account in <b>Integrations</b>. Apps you deploy there are added for you and shielded: attacks are blocked before they reach the app.</p>
+    </div>
+  </div>
+  <div class="note">By the end of the week: every asset added, every website verified, a first scan on each, and <b>Monitor</b> turned on everywhere. Lucent Shield then checks again every few hours and raises an alert when something changes.</div>
+
+  <h2>Running it: the routine</h2>
+  <p class="when">This is what makes it work</p>
+  <ol class="steps">
+    <li>
+      <h3>Every finding gets one owner <span class="who">Security</span></h3>
+      <p>Open <b>Findings</b>, give each new problem to the person who will fix it, and they move it to <b>In progress</b>. Each finding shows where it is and the exact steps to fix it.</p>
+      <p>Nobody can just mark a problem fixed. It becomes <b>Fixed</b> only when the next scan proves it is gone, and it reopens if it comes back. To accept a risk instead, an owner or admin must write the reason.</p>
+    </li>
+    <li>
+      <h3>Incidents are worked, then closed <span class="who">Security</span></h3>
+      <p>When Detective sees an attack or a sudden exposure, it opens an incident in <b>Incidents</b> with a timeline. One person takes it, works it and closes it with what was done.</p>
+    </li>
+    <li>
+      <h3>Fixes that change systems are approved <span class="who">Owner or admin</span></h3>
+      <p>In <b>Remediation</b>, proposed changes wait for approval. A high-risk change needs an owner or admin who did not propose it, so no single person can change a live system alone.</p>
+    </li>
+    <li>
+      <h3>Audits use evidence, not screenshots <span class="who">Auditor</span></h3>
+      <p><b>Compliance</b> gathers evidence from what Lucent Shield really sees, mapped to ISO/IEC 27001, SOC 2, the NIST Cybersecurity Framework and the Nigeria Data Protection Act. The <b>Trust Ledger</b> records every scan, permission, change and approval, and cannot be edited. Give your auditor the Auditor role and let them export it.</p>
+      <p>This is evidence for your auditor, not a certificate. Certificates and reports come only from accredited bodies.</p>
+    </li>
+  </ol>
+
+  <div class="rhythm">
+    <div class="beat"><b>Every day</b><ul><li>New incidents and alerts</li><li>Give new findings an owner</li></ul></div>
+    <div class="beat"><b>Every week</b><ul><li>Review open findings with each owner</li><li>Approve or reject waiting fixes</li></ul></div>
+    <div class="beat"><b>Every month</b><ul><li>Download the assessment report for management</li><li>Look at compliance gaps</li></ul></div>
+    <div class="beat"><b>Every three months</b><ul><li>Review who has access and which role</li><li>Remove people who left, check departments</li></ul></div>
+  </div>
+
+  <h2 id="roles">Who does what</h2>
+  <p class="when">Give each person the smallest role that fits</p>
+  <div class="t-wrap"><table>
+    <thead><tr><th>Role</th><th>Usually</th><th>Can</th></tr></thead>
+    <tbody>
+      <tr><td>Owner</td><td>Head of IT or security</td><td>Everything, including paying for the plan and deleting the organisation</td></tr>
+      <tr><td>Admin</td><td>IT manager</td><td>Manage members (not owners), assets, settings; approve fixes</td></tr>
+      <tr><td>Security</td><td>Security staff, senior developers</td><td>Add, verify, scan and monitor assets; work findings and incidents; read the ledger</td></tr>
+      <tr><td>Auditor</td><td>Internal or external auditor</td><td>Read everything, including the Trust Ledger and its exports; change nothing</td></tr>
+      <tr><td>Viewer</td><td>Management, other teams</td><td>Read assets and reports</td></tr>
+    </tbody>
+  </table></div>
+
+  <h2>Good habits</h2>
+  <ul class="do">
+    <li>Only add systems your company owns or is allowed to test. Every scan records who allowed it.</li>
+    <li>Use the read-only and "without secrets" options for clouds, never an administrator key.</li>
+    <li>Remove people from the organisation the day they leave.</li>
+    <li>Keep the Trust Ledger export with your audit records.</li>
+  </ul>
+
+  <h2>Need help setting up?</h2>
+  <p>Questions: <a href="mailto:info@bashcloud.io">info@bashcloud.io</a>. For company plans, self-hosted installations and partnerships: <a href="mailto:saleem@bashcloud.io">saleem@bashcloud.io</a>.</p>
+
+  <footer>
+    <span>Created by Bash Lucent</span>
+    <span class="sp"></span>
+    <a href="/about">About</a>
+    <a href="/trust">Trust</a>
+    <a href="/terms">Terms</a>
+    <a href="/privacy">Privacy</a>
+    <span>© 2026 Bash Lucent</span>
+  </footer>
+</div>
+<script src="/guide.js"></script>
+<script src="/tour.js"></script>
+<script src="/companies.js"></script>
+</body>
+</html>

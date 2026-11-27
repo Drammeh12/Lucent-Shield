@@ -90,7 +90,9 @@ test("everything private needs a login; public pages do not", async () => {
   assert.equal((await call("/api/assets", { auth: false })).status, 401);
   assert.equal((await call("/api/favicon?u=example.com", { auth: false })).status, 401);
   assert.equal((await call("/api/auth", { auth: false })).data.authed, false);
-  for (const p of ["/about", "/terms", "/privacy"]) assert.equal((await fetch(base + p)).status, 200, p);
+  for (const p of ["/about", "/terms", "/privacy", "/companies", "/companies.js"]) assert.equal((await fetch(base + p)).status, 200, p);
+  const co = await (await fetch(base + "/companies")).text();
+  assert.ok(co.includes("info@bashcloud.io") && co.includes("saleem@bashcloud.io") && co.includes("/tour.js"), "the company guide, with the video and the contact addresses");
 });
 
 test("sign-up checks the name, email and password", async () => {

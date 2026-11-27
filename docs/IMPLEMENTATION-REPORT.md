@@ -1,6 +1,13 @@
-# Implementation report: Lucent Shield 0.32 and Bash Cloud
+# Implementation report: Lucent Shield 0.33 and Bash Cloud
 
 Stage 1 of the Master Product Architecture directive: **foundation and the Bash Cloud link**, chosen by the founder from three options. Database: SQLite now, PostgreSQL-ready. Two-step login: stays compulsory for everyone.
+
+## Stage 13 (0.33): teaching companies to run it
+
+- **Company guide** (`/companies`, public): before you start, day one (organisation, two-step login, roles, departments), the first week (each kind of asset and exactly how to connect it), the routine (findings with one owner each, incidents, approvals, audits), a daily, weekly, monthly and quarterly rhythm, and a table of who does what. Every step describes what the product really does; where something depends on the installation (private repositories, Slack alerts) it says so.
+- **Company video**: 13 scenes with the same presenter and phone, setting up an example bank. Opened from the guide, the Organisation page and Settings.
+- **The guided videos now fit a phone**: the player had no small-screen layout, so the caption was squeezed into a narrow column and the demo phone was off screen. Now the demo phone sits on top and the presenter, smaller, beside the words.
+- Contact addresses: `info@bashcloud.io` for questions, `saleem@bashcloud.io` for company plans and partnerships (the default for `LUCENT_CONTACT_EMAIL`).
 
 ## Stage 12 (0.32): paying online with Paystack
 

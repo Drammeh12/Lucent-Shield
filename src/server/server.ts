@@ -62,6 +62,7 @@ const PAGES: Record<string, string> = {
   "/terms": "terms.html",
   "/privacy": "privacy.html",
   "/trust": "trust.html",
+  "/companies": "companies.html",
   "/sso/bashcloud": "index.html",
 };
 

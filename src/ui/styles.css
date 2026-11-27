@@ -871,3 +871,8 @@ pre.cmd { background: #04070d; border: 1px solid var(--line); border-radius: 8px
 .payrow { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; font-size: 13.5px; }
 .payamt { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; font-weight: 600; white-space: nowrap; }
 .payform select { background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 10px; padding: 9px 12px; font: inherit; font-size: 14px; }
+.co-guide { display: flex; gap: 12px; align-items: flex-start; padding: 16px; margin-bottom: 14px; border-color: rgba(34,211,238,.3); line-height: 1.5; }
+.co-guide > svg { flex: none; margin-top: 2px; color: var(--cyan); }
+.co-guide p { margin: 4px 0 0; color: var(--muted); font-size: 13.5px; }
+.co-guide .arow2 { margin-bottom: 0; }
+.co-guide a.ghost { text-decoration: none; display: inline-flex; align-items: center; }

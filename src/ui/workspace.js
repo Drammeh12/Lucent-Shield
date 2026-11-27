@@ -25,6 +25,8 @@ window.LucentWorkspace = function (h) {
       <div class="pg-head"><div><h2>${esc(ctx.org.name)}</h2><p class="muted">${personal ? "Your personal workspace. Only you can see it." : `${d.members.length} ${d.members.length === 1 ? "member" : "members"}. Your role: <b>${esc(cap(ctx.role))}</b>.`}</p></div>
         <div class="pg-act">${ctx.perms.includes("org.manage") ? `<button class="ghost small" id="orgRename" type="button">Rename</button>` : ""}<button class="btn small" id="orgNew" type="button">New organisation</button></div></div>
       ${personal ? `<div class="pnl note-pnl">${ic("key", 16)}<div><b>Working with a team?</b> Create an organisation, invite people and give each a role. The server checks the role on every action, and every change is recorded in the Trust Ledger.</div></div>` : ""}
+      ${ctx.perms.includes("members.manage") ? `<div class="pnl co-guide">${ic("shield", 18)}<div><b>Setting Lucent Shield up for a company?</b><p>Follow the company playbook: the roles to give, how to connect websites, code, clouds, servers and apps, and the daily and weekly routine your team follows.</p>
+        <div class="arow2"><button class="btn small" id="coVideo" type="button">Watch the company video</button><a class="ghost small" href="/companies" target="_blank" rel="noopener">Read the step-by-step guide</a></div></div></div>` : ""}
       <div class="pnl adm-block"><div class="ph"><h3>${ic("key", 16)} Members</h3></div>
         <div class="adm-table"><table><thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Access</th><th>Two-step</th><th>Since</th><th></th></tr></thead><tbody>
         ${d.members.map((m) => `<tr data-uid="${esc(m.userId)}"><td><b>${esc(m.name)}</b>${m.userId === d.you ? ` <span class="tag secure">You</span>` : ""}</td><td>${esc(m.email)}</td>
@@ -43,6 +45,8 @@ window.LucentWorkspace = function (h) {
       </div>` : ""}
       ${ctx.perms.includes("org.delete") && !personal ? `<div class="set danger"><div class="ts-head"><div><h3>Delete this organisation</h3><p>Deletes its assets, results, alerts and memberships. The Trust Ledger keeps its record of what happened.</p></div></div><button class="btn danger-btn" id="orgDel" type="button">Delete organisation</button></div>` : ""}`;
 
+    const cv = el.querySelector("#coVideo");
+    if (cv) cv.onclick = () => window.LucentTour && window.LucentTour.open({ company: true });
     const reload = () => orgView(el, ctx);
     el.querySelector("#orgNew").onclick = async () => {
       const ok = await confirmBox({ title: "New organisation", body: `<label class="lf">Name<input id="newOrgName" maxlength="80" placeholder="Kola Bank Security"></label>`, go: "Create" });

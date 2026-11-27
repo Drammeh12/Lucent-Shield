@@ -2,7 +2,7 @@
 
 This guide is for an organisation that wants Lucent Shield inside its own data centre or private cloud: a bank, a government agency, a telecom. Its data stays on its own disks, it holds its own keys, and the installation does not call services outside its control.
 
-It describes what works today in version 0.31. Where something is not built yet, it says so.
+It describes what works today in version 0.32. Where something is not built yet, it says so.
 
 ## What you get
 
@@ -42,16 +42,16 @@ On a machine with internet access:
 git clone https://github.com/Drammeh12/Lucent-Shield
 cd Lucent-Shield
 git checkout <the commit you reviewed and approved>
-docker build -t lucent-shield:0.31.0 .
-docker save lucent-shield:0.31.0 | gzip > lucent-shield-0.31.0.tar.gz
-sha256sum lucent-shield-0.31.0.tar.gz > lucent-shield-0.31.0.tar.gz.sha256
+docker build -t lucent-shield:0.32.0 .
+docker save lucent-shield:0.32.0 | gzip > lucent-shield-0.32.0.tar.gz
+sha256sum lucent-shield-0.32.0.tar.gz > lucent-shield-0.32.0.tar.gz.sha256
 ```
 
 Carry both files in through your normal transfer process, then on the server:
 
 ```bash
-sha256sum -c lucent-shield-0.31.0.tar.gz.sha256
-gunzip -c lucent-shield-0.31.0.tar.gz | docker load
+sha256sum -c lucent-shield-0.32.0.tar.gz.sha256
+gunzip -c lucent-shield-0.32.0.tar.gz | docker load
 ```
 
 ## Run it
@@ -69,7 +69,7 @@ docker run -d --name lucent-shield --restart unless-stopped \
   -e LUCENT_SIGNUPS=closed \
   -e LUCENT_LIMITS=off \
   -e LUCENT_ALLOW_INTERNAL=1 \
-  lucent-shield:0.31.0
+  lucent-shield:0.32.0
 ```
 
 What each setting is for:
@@ -108,6 +108,7 @@ Each of these is off unless you set it:
 | Azure and Google Cloud APIs (login.microsoftonline.com, management.azure.com, oauth2.googleapis.com, *.googleapis.com) | A member connecting a subscription or project | Read-only calls with the access they gave |
 | AWS APIs | A member connecting an AWS account | Read-only calls with that account's own key, or through its read-only role using this installation's AWS identity (`LUCENT_AWS_ACCESS_KEY_ID`) |
 | An alert webhook | `LUCENT_ALERT_WEBHOOK` | Alert text: asset name and what changed |
+| Online payment (Paystack) | `LUCENT_PAYSTACK_SECRET_KEY` | The payer's email, the amount and a reference. Most sovereign installations are paid by agreement and leave this off |
 | github.com | `LUCENT_GITHUB_TOKEN` | Cloning the administrator's private repositories |
 
 Internal addresses: by default Lucent Shield refuses to fetch loopback, private-network (10/8, 172.16/12, 192.168/16), carrier-grade NAT, link-local and multicast addresses, and names ending in `.localhost`, `.local` or `.internal`. It refuses a name if any of its DNS answers is internal. `LUCENT_ALLOW_INTERNAL=1` lifts this for your own network. Cloud instance metadata (`169.254.169.254`, `metadata.google.internal`) is always refused.
@@ -153,5 +154,5 @@ To go back, stop the new version, restore the backup taken in step 2, and start 
 ## Checking the claims yourself
 
 - **Outside calls:** watch the server's outbound traffic at your firewall for a day of normal use. With sovereign mode on and nothing optional configured, you should see only the assets you assessed.
-- **Code:** the source is in the repository. Outside calls are made in `src/scanners/dependencies.ts` (advisories), `src/server/server.ts` (site icons, off in sovereign mode), `src/server/bashcloud.ts`, `src/server/plans.ts` and `src/server/healer.ts` (Bash Cloud, only with `LUCENT_BASHCLOUD_URL`), and `src/server/monitor.ts` (the webhook). The scanners only contact the asset being assessed.
+- **Code:** the source is in the repository. Outside calls are made in `src/scanners/dependencies.ts` (advisories), `src/server/server.ts` (site icons, off in sovereign mode), `src/server/bashcloud.ts`, `src/server/plans.ts` and `src/server/healer.ts` (Bash Cloud, only with `LUCENT_BASHCLOUD_URL`), `src/server/monitor.ts` (the webhook), and `src/server/payments.ts` (Paystack, only with `LUCENT_PAYSTACK_SECRET_KEY`). The scanners only contact the asset being assessed.
 - **Tests:** `npm test` includes checks that internal addresses are refused and that sovereign mode makes no advisory calls (`test/sovereign.test.ts`).

@@ -190,6 +190,17 @@ When `LUCENT_PUBLIC_URL` is HTTPS, Lucent Shield publishes `/.well-known/openid-
 
 Detective opens an incident for 20 or more failed sign-ins, or 10 from one address, or one address trying 5 or more accounts (high when a sign-in then succeeds from it); for 30 refused requests, or 15 from one address; for 25 or more errors (high from 100, linked to a deployment in the 2 hours before).
 
+## Billing (Paystack)
+
+| Method and path | Who | What it does |
+|---|---|---|
+| `GET /api/v1/billing` | anyone in the organisation | `{online, currencies, canPay, payments}`: whether online payment is on, and the payment history (owners only) |
+| `POST /api/v1/billing/checkout` | billing (owners) | `{plan, cycle, periods, currency}` with periods 1, 2, 3, 6 or 12. The server works out the price (Bash Cloud discount, a year is 10 months), records a pending payment and returns Paystack's checkout address `{url, reference, amount, currency}` (amount in kobo or cents). 10 per organisation per 10 minutes |
+| `POST /api/v1/billing/verify` | billing (owners) | `{reference}`: after the return from Paystack, the server asks Paystack about the payment and applies it if it succeeded |
+| `POST /api/v1/billing/paystack` | Paystack | The webhook. Refused unless `x-paystack-signature` is the HMAC-SHA512 of the body with the secret key. On `charge.success` the plan switches on if the reference, amount and currency match what was asked for |
+
+Each payment switches a plan on once, whichever of the webhook or the return arrives first, and adds to the time left on the same edition. A payment for a different amount or currency is recorded as a mismatch in the Trust Ledger and switches nothing on.
+
 ## Servers (Docker agent)
 
 | Method and path | Who | What it does |

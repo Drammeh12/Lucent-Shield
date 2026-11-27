@@ -3,7 +3,7 @@ import { SOVEREIGN, outbound } from "../sovereign.ts";
 import { store, publicUser } from "../store.ts";
 import { isAdminUser, ADMIN_EMAIL } from "../access.ts";
 import { json, readBody } from "../http.ts";
-import { entitlement, quote, editionInfo, editions } from "../plans.ts";
+import { entitlement, quote, editionInfo, editions, extendPlan } from "../plans.ts";
 import { activeSessions } from "../sessions.ts";
 import { verify } from "../ledger.ts";
 import { keyStatus, rotate } from "../oidc.ts";
@@ -136,10 +136,7 @@ export async function adminRoutes(ctx: Ctx): Promise<boolean> {
       const ed = editionInfo(code);
       if (!ed || !(periods >= 1 && periods <= 24)) { json(res, 400, { error: "Choose an edition and 1 to 24 periods." }); return true; }
       const price = quote(org, code, cycle);
-      const days = (cycle === "annual" ? 365 : 30) * periods;
-      // More time on the same edition adds on; a different edition starts today.
-      const from = org.plan?.edition === ed.code ? Math.max(Date.now(), Date.parse(org.plan.paidUntil)) : Date.now();
-      store.updateOrg(org.id, (o) => { o.plan = { edition: ed.code as any, cycle, paidUntil: new Date(from + days * 86_400_000).toISOString(), amount: price ? { ngn: price.ngn * periods, usd: Math.round(price.usd * periods * 100) / 100 } : undefined }; });
+      extendPlan(org.id, ed.code, cycle, periods, price ? { ngn: price.ngn * periods, usd: Math.round(price.usd * periods * 100) / 100 } : undefined);
       detail = { edition: ed.code, cycle, periods, charged: price ? { ngn: price.ngn * periods, usd: price.usd * periods, discount: price.discount } : "by contract" };
     }
     store.logAuthorization({ orgId: org.id, assetId: "-", name: "Plan change", kind: "plan", target: org.name, ip: ctx.ip, userId: user.id, email: user.email, reference: JSON.stringify(detail) });

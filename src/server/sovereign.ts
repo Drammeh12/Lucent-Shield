@@ -8,7 +8,7 @@
  *     internal OSV mirror), or not at all, and the report says so.
  * What remains is what the customer configures: the targets they assess, a
  * Bash Cloud link (only with LUCENT_BASHCLOUD_URL), an alert webhook (only with
- * LUCENT_ALERT_WEBHOOK). outbound() lists all of it for the administrator.
+ * LUCENT_ALERT_WEBHOOK), Paystack (only with LUCENT_PAYSTACK_SECRET_KEY). outbound() lists all of it for the administrator.
  */
 import { osvBase } from "../scanners/dependencies.ts";
 import { store } from "./store.ts";
@@ -31,6 +31,7 @@ export function outbound(): Outbound[] {
     { name: "Bash Cloud", destination: bc ? host(bc) : "none", purpose: "Single sign-on, deployment events, approved repairs", state: bc ? "on" : "off", outside: !!bc },
     { name: "Alert webhook", destination: hook ? host(hook) : "none", purpose: "Alerts sent to Slack, Discord or your own endpoint", state: hook ? "on" : "off", outside: !!hook },
     { name: "Private GitHub repositories", destination: github ? "github.com" : "none", purpose: "The platform admin's token for cloning private repositories", state: github ? "on" : "off", outside: github },
+    { name: "Online payment", destination: (process.env.LUCENT_PAYSTACK_SECRET_KEY ?? "").trim() ? "api.paystack.co" : "none", purpose: "Checkout pages and payment checks for plans (the payer's email and the amount, never card details)", state: (process.env.LUCENT_PAYSTACK_SECRET_KEY ?? "").trim() ? "on" : "off", outside: !!(process.env.LUCENT_PAYSTACK_SECRET_KEY ?? "").trim() },
     { name: "Cloud accounts", destination: "AWS, Azure and Google Cloud APIs", purpose: "Read-only review of the cloud accounts your members connect, with the read-only access they give", state: store.list().some((a) => a.kind === "cloud") ? "on" : "off", outside: true },
     { name: "Assessment targets", destination: "the sites and repositories your members add", purpose: "Read-only assessments of assets you own", state: "on", outside: false },
   ];

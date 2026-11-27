@@ -125,7 +125,8 @@ Settings you pass through the environment:
 - `LUCENT_LEDGER_KEY`: a long random secret that signs the Trust Ledger's checkpoints. If unset, a key file is created in the data directory; setting it as a secret variable is stronger.
 - `LUCENT_BASHCLOUD_URL`: Bash Cloud's address (for example `https://bashcloud.example`). Turns on single sign-on from Bash Cloud, signed deployment events and Bash Cloud prices.
 - `LUCENT_BASHCLOUD_PUBLIC_KEY`: optional. Pins Bash Cloud's signing key (copy `key` from `<Bash Cloud>/.well-known/bashcloud-signing-key`) instead of fetching it.
-- `LUCENT_CONTACT_EMAIL`: where customers are told to write to start a paid plan, until online payment opens.
+- `LUCENT_CONTACT_EMAIL`: where customers are told to write about Enterprise, Sovereign and MSSP, or to pay by other means.
+- `LUCENT_PAYSTACK_SECRET_KEY`: turns on online payment through Paystack (card, bank transfer, USSD). Set the webhook address in your Paystack dashboard to `<your address>/api/v1/billing/paystack`. Owners pay from Plans; the plan switches on only when Paystack confirms the exact amount. `LUCENT_PAYSTACK_USD=1` also offers dollars, if your Paystack account takes them. Without a key, the platform admin switches plans on by hand.
 - `LUCENT_PRICES`, `LUCENT_BASHCLOUD_DISCOUNT`: change prices (for example `{"starter":{"ngn":6000,"usd":5}}`) and the Bash Cloud discount in percent (default 25).
 - `LUCENT_LIMITS=off`: no plan limits (a private installation).
 - `LUCENT_SOVEREIGN=1`: no outside calls of Lucent Shield's own (no site icons from Google, no public advisory database). See `docs/SOVEREIGN.md` for installing on your own servers.

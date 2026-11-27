@@ -136,6 +136,21 @@ export function quote(org: Org, code: string, cycle: "monthly" | "annual"): { ng
   return { ngn: Math.round(cut(ed.ngn)), usd: Math.round(cut(ed.usd) * 100) / 100, listNgn: ed.ngn * months, listUsd: ed.usd * months, discount };
 }
 
+/**
+ * Switches an edition on for some periods. More time on the same edition adds
+ * on to what is left; a different edition starts today. Returns the new end.
+ */
+export function extendPlan(orgId: string, code: string, cycle: "monthly" | "annual", periods: number, amount?: { ngn: number; usd: number }): string {
+  const org = store.org(orgId);
+  const ed = editionInfo(code);
+  if (!org || !ed) throw new Error("No such organisation or edition.");
+  const days = (cycle === "annual" ? 365 : 30) * periods;
+  const from = org.plan?.edition === ed.code ? Math.max(Date.now(), Date.parse(org.plan.paidUntil)) : Date.now();
+  const paidUntil = new Date(from + days * DAY).toISOString();
+  store.updateOrg(org.id, (o) => { o.plan = { edition: ed.code as any, cycle, paidUntil, amount }; });
+  return paidUntil;
+}
+
 /** Starts the 14-day trial for a new person's organisation, if they never had one. */
 export function startExternalTrial(org: Org, email: string): boolean {
   if (!store.grantTrial(emailIdentity(email), "external", org.id)) return false;

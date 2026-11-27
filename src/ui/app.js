@@ -157,7 +157,7 @@
       const lim = (n, one, many) => (n === null ? `Unlimited ${many}` : `${n.toLocaleString()} ${n === 1 ? one : many}`);
       return `<div class="plan ${current ? "cur" : ""}"><div class="pn"><b>${esc(e.name)}</b>${current ? `<span class="tag secure">Your plan</span>` : ""}</div>
         <div class="pp"><span class="big">${naira(q.ngn)}</span><span class="per">${cycle === "annual" ? "a year" : "a month"}</span>${q.discount ? `<s>${naira(q.listNgn)}</s>` : ""}</div>
-        <div class="pu">or ${dollars(q.usd)} by card${q.discount ? ` <s>${dollars(q.listUsd)}</s>` : ""}</div>
+        ${!BILL || !BILL.online || BILL.currencies.includes("USD") ? `<div class="pu">or ${dollars(q.usd)}${q.discount ? ` <s>${dollars(q.listUsd)}</s>` : ""}</div>` : ""}
         <p>${esc(e.blurb)}</p>
         <ul><li>${lim(e.scans, "scan", "scans")} a month</li><li>Monitor ${lim(e.monitored, "asset", "assets")}, with alerts</li><li>${lim(e.members, "person", "people")} in the organisation</li>${e.features.map((f) => `<li>${esc(f)}</li>`).join("")}</ul>
         <button class="btn" data-choose="${e.code}" type="button">${current ? "Renew" : "Choose " + esc(e.name)}</button></div>`;
@@ -175,7 +175,43 @@
       <h3 class="ent-h">For larger organisations</h3>
       <div class="ent">${custom.map((e) => `<div class="plan small"><div class="pn"><b>${esc(e.name)}</b></div><p>${esc(e.blurb)}</p><ul>${e.features.map((f) => `<li>${esc(f)}</li>`).join("")}</ul><button class="ghost small" data-choose="${e.code}" type="button">Talk to us</button></div>`).join("")}</div>
       <p class="pfree">New accounts get ${p.trialDays.external} days free (${p.trialDays.bashcloud} days for Bash Cloud customers), once per person. Cancel any time.</p>
-      <div id="payNote" class="paynote" hidden></div>`);
+      <div id="payNote" class="paynote" hidden></div>
+      <div id="payHist"></div>`);
+    let BILL = null;
+    const cur = (c, n) => (c === "USD" ? dollars(n) : naira(n));
+    api("/api/v1/billing").then((b) => {
+      BILL = b;
+      paint();
+      if (!b.payments.length) return;
+      const word = { success: ["secure", "Paid"], pending: ["new", "Not finished"], failed: ["exposed", "Failed"], mismatch: ["exposed", "Wrong amount, not applied"] };
+      d.querySelector("#payHist").innerHTML = `<h3 class="ent-h">Payments</h3><div class="payhist">${b.payments.map((x) => {
+        const ed = p.editions.find((e) => e.code === x.edition)?.name || x.edition;
+        const [cls, label] = word[x.status] || ["new", x.status];
+        return `<div class="payrow"><div><b>${esc(ed)}</b>, ${x.periods} ${x.cycle === "annual" ? (x.periods === 1 ? "year" : "years") : (x.periods === 1 ? "month" : "months")}<div class="faint small">${new Date(x.paidAt || x.createdAt).toLocaleDateString()}${x.planUntil ? `, paid until ${new Date(x.planUntil).toLocaleDateString()}` : ""}</div></div><div class="payamt">${cur(x.currency, x.amount)}<span class="tag ${cls}">${label}</span></div></div>`;
+      }).join("")}</div>`;
+    }).catch(() => {});
+    const payForm = (e) => {
+      const q = e[cycle], unit = cycle === "annual" ? ["year", "years"] : ["month", "months"];
+      const cs = BILL.currencies;
+      return `<b>${esc(e.name)}, paid ${cycle === "annual" ? "yearly" : "monthly"}</b>
+        <div class="payform"><label>For <select id="payPeriods">${[1, 2, 3, 6, 12].map((m) => `<option value="${m}">${m} ${m === 1 ? unit[0] : unit[1]}</option>`).join("")}</select></label>
+        ${cs.length > 1 ? `<label>In <select id="payCur">${cs.map((c) => `<option value="${c}">${c === "NGN" ? "Naira" : "US dollars"}</option>`).join("")}</select></label>` : ""}</div>
+        <button class="btn" id="payGo" type="button"></button>
+        <p class="faint small">You pay on Paystack's page by card, bank transfer or USSD. Lucent Shield never sees your card. The plan switches on as soon as Paystack confirms the payment${q.discount ? `, with your ${q.discount}% Bash Cloud discount` : ""}.</p>`;
+    };
+    const wirePay = (n, e) => {
+      const btn = n.querySelector("#payGo");
+      const total = () => { const m = Number(n.querySelector("#payPeriods").value), c = n.querySelector("#payCur")?.value || "NGN"; return { m, c, label: cur(c, c === "USD" ? Math.round(e[cycle].usd * 100) * m / 100 : e[cycle].ngn * m) }; };
+      const show = () => { btn.textContent = `Pay ${total().label} with Paystack`; };
+      n.querySelectorAll("select").forEach((x) => { x.onchange = show; });
+      show();
+      btn.onclick = async () => {
+        const t = total();
+        btn.disabled = true; btn.textContent = "Opening Paystack…";
+        try { const r = await api("/api/v1/billing/checkout", { method: "POST", body: { plan: e.code, cycle, periods: t.m, currency: t.c } }); location.href = r.url; }
+        catch (ex) { btn.disabled = false; show(); alert(ex.message); }
+      };
+    };
     const paint = () => {
       d.querySelector("#planCards").innerHTML = priced.map(card).join("");
       d.querySelectorAll("[data-cycle]").forEach((b) => b.classList.toggle("on", b.dataset.cycle === cycle));
@@ -184,7 +220,11 @@
         const e = p.editions.find((x) => x.code === b.dataset.choose);
         const price = e[cycle] ? ` (${naira(e[cycle].ngn)} ${cycle === "annual" ? "a year" : "a month"})` : "";
         const who = p.contact ? `email <a href="mailto:${esc(p.contact)}?subject=${encodeURIComponent("Lucent Shield " + e.name)}">${esc(p.contact)}</a> from your account's email address` : "contact the Lucent Shield team";
-        n.innerHTML = !e.monthly ? `<b>${esc(e.name)} is set up by agreement.</b> To talk about it, ${who}.` : `<b>Online payment opens soon.</b> To start ${esc(e.name)} now${price}, ${who}, and it is switched on as soon as payment arrives.`;
+        n.classList.toggle("paybox", !!(e.monthly && BILL?.online && BILL.canPay));
+        if (!e.monthly) n.innerHTML = `<b>${esc(e.name)} is set up by agreement.</b> To talk about it, ${who}.`;
+        else if (BILL?.online && BILL.canPay) { n.innerHTML = payForm(e); wirePay(n, e); }
+        else if (BILL?.online) n.innerHTML = `<b>Only an owner of this organisation can pay.</b> Ask one of them to open Plans and choose ${esc(e.name)}.`;
+        else n.innerHTML = `<b>Online payment is not set up here.</b> To start ${esc(e.name)} now${price}, ${who}, and it is switched on as soon as payment arrives.`;
         n.scrollIntoView({ block: "nearest", behavior: "smooth" });
       }; });
     };
@@ -1026,7 +1066,7 @@
       </div>
       <div class="pnl adm-block">
         <div class="ph"><h3>${ic("assets", 16)} Organisations and plans</h3></div>
-        <p class="adm-note">Until online payment opens, switch an edition on here once payment has arrived. The server works out the price (Bash Cloud discount included) and records it in the Trust Ledger.</p>
+        <p class="adm-note">Online payments switch plans on by themselves. Use this for bank transfers and agreements: switch an edition on once payment has arrived. The server works out the price (Bash Cloud discount included) and records it in the Trust Ledger.</p>
         ${d.orgs.length ? `<div class="adm-table"><table><thead><tr><th>Organisation</th><th>Kind</th><th>Members</th><th>Assets</th><th>Plan</th><th>Set after payment</th></tr></thead><tbody>
           ${d.orgs.map((o) => `<tr data-org="${esc(o.id)}"><td><b>${esc(o.name)}</b>${o.bashCloud ? `<div class="sub">Bash Cloud customer</div>` : ""}</td><td>${o.kind === "team" ? "Team" : "Personal"}</td><td>${o.members}</td><td>${o.assets}</td>
             <td>${esc(o.planName)}${o.planEnds ? `<div class="sub">until ${new Date(o.planEnds).toLocaleDateString()}</div>` : ""}</td>
@@ -1264,8 +1304,26 @@
     await refresh();
     shell(); renderView();
     if (SHOW_TOUR) { SHOW_TOUR = false; setTimeout(watchGuide, 600); }
+    paystackReturn();
     if (polling) clearInterval(polling);
     polling = setInterval(poll, 20000);
+  }
+
+  /** Back from Paystack: ask the server, which asks Paystack, whether the payment went through. */
+  async function paystackReturn() {
+    const q = new URLSearchParams(location.search);
+    const ref = q.get("reference") || q.get("trxref");
+    if (q.get("paystack") !== "1" || !ref) return;
+    history.replaceState(null, "", "/");
+    let pay = null, err = "";
+    try { pay = (await api("/api/v1/billing/verify", { method: "POST", body: { reference: ref } })).payment; } catch (ex) { err = ex.message; }
+    await refreshCounts();
+    const name = pay ? (PLAN?.editions.find((e) => e.code === pay.edition)?.name || pay.edition) : "";
+    const body = pay?.status === "success" ? `<div class="pnl verdict">${ic("shield", 18)}<div><b>Payment received. ${esc(name)} is on${pay.planUntil ? ` until ${new Date(pay.planUntil).toLocaleDateString()}` : ""}.</b> A record is in your Trust Ledger.</div></div>`
+      : pay?.status === "failed" ? `<p><b>The payment did not go through.</b> Nothing was charged by Lucent Shield. You can try again from Plans.</p>`
+      : pay?.status === "mismatch" ? `<p><b>Paystack reported a different amount from the one asked for</b>, so the plan was not switched on. Contact the Lucent Shield team with reference <span class="mono">${esc(ref)}</span>.</p>`
+      : `<p><b>Paystack has not confirmed this payment yet.</b> If you paid, your plan switches on by itself within a few minutes. ${err ? esc(err) : ""}</p>`;
+    drawer(`<h2>Payment</h2>${body}<div class="arow2"><button class="btn small" type="button" id="seePlans">See your plan</button></div>`).querySelector("#seePlans").onclick = () => openPlans();
   }
 
   const ctxNow = () => ({ org: ORG, role: ROLE, perms: PERMS, depts: DEPTS });

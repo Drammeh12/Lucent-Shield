@@ -211,6 +211,19 @@ const MIGRATIONS: string[] = [
      org_id TEXT NOT NULL REFERENCES orgs(id) ON DELETE CASCADE,
      created_at TEXT NOT NULL, last_used_at TEXT
    );`,
+
+  // 11: online payments through Paystack. A plan is switched on only once
+  // Paystack confirms the payment, and each payment is applied once.
+  `CREATE TABLE payments (
+     reference TEXT PRIMARY KEY,
+     org_id TEXT NOT NULL REFERENCES orgs(id) ON DELETE CASCADE,
+     user_id TEXT, email TEXT NOT NULL,
+     edition TEXT NOT NULL, cycle TEXT NOT NULL CHECK (cycle IN ('monthly','annual')), periods INTEGER NOT NULL,
+     currency TEXT NOT NULL CHECK (currency IN ('NGN','USD')), amount INTEGER NOT NULL,
+     status TEXT NOT NULL CHECK (status IN ('pending','success','failed','mismatch')),
+     created_at TEXT NOT NULL, paid_at TEXT, channel TEXT, applied INTEGER NOT NULL DEFAULT 0, plan_until TEXT
+   );
+   CREATE INDEX payments_org ON payments(org_id, created_at);`,
 ];
 
 function migrate(): void {

@@ -1,6 +1,6 @@
 # Lucent Shield threat model
 
-Version 0.31. What could go wrong with Lucent Shield itself, what protects against it today, and what is still open.
+Version 0.32. What could go wrong with Lucent Shield itself, what protects against it today, and what is still open.
 
 ## Assets worth protecting
 
@@ -38,4 +38,5 @@ Customer findings (they describe how to attack a customer), the authorization tr
 | 18 | **A forged or hostile agent report** (fake containers to hide problems, or huge or malicious content) | Reports need the server's token (stored only as a hash, replaceable at once); only known fields are kept, clipped, as text; 1 MB limit; 6 reports a minute; refused when the plan has ended | A token holder can send false reports for that one server: the findings are only as true as the agent's server |
 | 18b | **The agent in a cluster** | Its ClusterRole can only get and list pods, services, namespaces, network policies and cluster role bindings: never secrets or config maps; the pod runs as non-root, read-only filesystem, no capabilities, no privilege escalation, with limits | Reading pod specs shows image names and settings across the cluster to whoever holds the agent token's reports (the organisation's own members) |
 | 19 | **The agent itself** | Reads only; sends no environment variables, files or logs; refuses to send its token over plain HTTP except to localhost; recommended behind a read-only Docker socket proxy | Access to the Docker socket is equal to root on that server, even read-only; Lucent Shield says so in the interface and in its own findings |
+| 20 | **Payment tampering** (a page changing the price, a forged "paid" message, a payment applied twice) | The server works out every price; the browser's word is never taken: a plan switches on only from a webhook signed with the Paystack secret (HMAC-SHA512, compared in constant time) or from asking Paystack directly; the reference, amount and currency must all match the pending payment; claiming and applying happen in one transaction, so repeats apply once; only owners can pay; card details never reach Lucent Shield | The Paystack secret key can do anything on the Paystack account: keep it as a secret variable. A payment whose webhook is lost and whose payer never returns stays pending until Paystack retries the webhook (it does, for 72 hours) |
 | 16 | **Data loss** | Data on a persistent disk; SQLite WAL mode; the old JSON files are kept after import | Scheduled backups of `lucent.db` with restore tests |

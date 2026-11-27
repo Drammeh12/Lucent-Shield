@@ -1,6 +1,16 @@
-# Implementation report: Lucent Shield 0.31 and Bash Cloud
+# Implementation report: Lucent Shield 0.32 and Bash Cloud
 
 Stage 1 of the Master Product Architecture directive: **foundation and the Bash Cloud link**, chosen by the founder from three options. Database: SQLite now, PostgreSQL-ready. Two-step login: stays compulsory for everyone.
+
+## Stage 12 (0.32): paying online with Paystack
+
+- **Owners pay from Plans.** They choose an edition, monthly or yearly, and 1 to 12 periods; the server works out the price with the same engine as before (Bash Cloud discount included, a year is 10 months) and sends them to Paystack's checkout page, where they pay by card, bank transfer or USSD. Lucent Shield never sees card details.
+- **A plan switches on only when Paystack confirms it**: by its webhook, checked against the HMAC-SHA512 signature, or by Lucent Shield asking Paystack when the person returns. The reference, amount and currency must match what was asked for, and the payment is claimed and applied in one transaction, so a webhook sent several times, or a webhook and a return together, apply it once. More time on the same edition adds to what is left.
+- A payment for a different amount or currency is kept as a "mismatch", recorded in the Trust Ledger, and switches nothing on. Started payments and plan payments are in the ledger too, and in the authorization audit.
+- People who are not owners see "Only an owner can pay". Owners see their payment history in Plans. Without a Paystack key, Plans says online payment is not set up and the platform admin switches plans on as before.
+- Files: `src/server/payments.ts`, `src/server/routes/billing.ts`, migration 11, `extendPlan` in `src/server/plans.ts` (now shared with the admin's plan switch).
+- Tests: **109 of 109**. A stand-in Paystack follows the published request and response formats and checks what it is sent (amount as a string in kobo, allowed reference characters, stringified metadata). The test covers a page trying to set its own price, unsigned and wrongly signed webhooks, a lower amount, the right amount in the wrong currency, repeated webhooks, the return path alone, dollars, and a non-owner.
+- Not yet run against Paystack's real test mode: do that with a `sk_test_` key before switching on live payments.
 
 ## Stage 11 (0.31): SDKs for Go and Java, and replacing the token key
 
@@ -159,7 +169,7 @@ The scanning engine (white box, black box, forensics) and its benchmark; account
 
 - `LUCENT_BASHCLOUD_URL` on Lucent Shield and `BASHCLOUD_LUCENT_SHIELD_URL` on Bash Cloud, to link the two (both must be redeployed).
 - `LUCENT_LEDGER_KEY` (recommended) for the ledger's signing key.
-- A Paystack key, when payments are switched on.
+- `LUCENT_PAYSTACK_SECRET_KEY`, and the webhook address set in the Paystack dashboard, to take payments online.
 
 ## Not implemented (later stages)
 

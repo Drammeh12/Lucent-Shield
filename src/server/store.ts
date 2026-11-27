@@ -57,6 +57,8 @@ export interface Org {
   /** Scans run in the current period. */
   usage?: { period: string; scans: number };
   /** Organisation security policy. Two-step login is required everywhere already. */
+  /** The code this organisation's AWS roles require from Lucent Shield (AWS "external ID"). Never chosen by a customer. */
+  awsExternalId?: string;
   policy?: { retentionDays?: number; automation?: { enabled: boolean; autoLow: boolean; autoMedium: boolean; criticalAssets: string[] } };
 }
 
@@ -84,7 +86,7 @@ export interface Asset {
   /** The department it belongs to, if any. Members limited to departments see only their departments' assets. */
   departmentId?: string | null;
   /** A cloud account (kind "cloud"): which one, never the key. The key is encrypted in asset_secrets. */
-  cloud?: { provider: "aws"; accountId: string; arn: string; keyHint: string; regions: string[]; connectedAt: string; inventory?: { regions: string[]; users: number; buckets: number; securityGroups: number; trails: number } };
+  cloud?: { provider: "aws"; method?: "key" | "role"; roleArn?: string; accountId: string; arn: string; keyHint: string; regions: string[]; connectedAt: string; inventory?: { regions: string[]; users: number; buckets: number; securityGroups: number; trails: number } };
   /** A server with the agent (kind "host"): what its last report said. */
   host?: { hostname: string; os: string; kernel: string; docker: string; rootless: boolean; agentVersion: string; lastReportAt: string | null; silentSince?: string | null; images: number; containers: { name: string; image: string; state: string; ports: string[] }[] };
   createdAt: string;

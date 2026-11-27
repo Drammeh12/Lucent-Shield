@@ -27,7 +27,7 @@ Lucent Shield watches the code and websites you own, tells you in plain words wh
 
 **Compliance evidence.** The Compliance page maps 34 controls from ISO/IEC 27001:2022, SOC 2, NIST CSF 2.0 and Nigeria's Data Protection Act 2023 to what Lucent Shield's own records show (two-step login, roles, assessments, how fast serious findings are fixed, incidents, repairs, the Trust Ledger), with statements from your owners or admins where the platform cannot see something. It shows gaps plainly and exports an evidence pack for your auditor. It is not an audit or a certification, and it never says "compliant".
 
-**Cloud accounts and servers.** Connect an AWS account with a read-only key, and Lucent Shield reviews its security settings: the root user, people without MFA, old keys, ports open to the internet, public buckets, audit logging. Add a server, run the small agent on it, and every container is checked for risky Docker settings. Both feed the same findings, incidents and compliance pages.
+**Cloud accounts and servers.** Connect an AWS account through a read-only role (no key leaves your account) or a read-only key, and Lucent Shield reviews its security settings: the root user, people without MFA, old keys, ports open to the internet, public buckets, audit logging. Add a server, run the small agent on it, and every container is checked for risky Docker settings. Both feed the same findings, incidents and compliance pages.
 
 **Departments.** Divide an organisation into departments with their own leads. Leads add people, invite new ones and move assets in their departments without being admins, and anyone limited to their departments sees only those assets.
 
@@ -129,6 +129,7 @@ Settings you pass through the environment:
 - `LUCENT_SOVEREIGN=1`: no outside calls of Lucent Shield's own (no site icons from Google, no public advisory database). See `docs/SOVEREIGN.md` for installing on your own servers.
 - `LUCENT_OSV_URL`: an internal mirror of the OSV advisory database, used instead of api.osv.dev.
 - `LUCENT_SECRETS_KEY`: a long random secret that encrypts cloud access keys. If unset, a key file is created in the data directory; setting it as a secret variable, apart from the database, is stronger.
+- `LUCENT_AWS_ACCESS_KEY_ID`, `LUCENT_AWS_SECRET_ACCESS_KEY`: this installation's own AWS identity, used only to step into the read-only roles customers create (`sts:AssumeRole`). Give it no other permission. Without it, customers connect AWS with a read-only key instead. `LUCENT_AWS_ACCOUNT_ID` is optional (otherwise it is looked up).
 - `LUCENT_PUBLIC_URL`: Lucent Shield's public address, used in the agent install commands.
 - `LUCENT_ALLOW_INTERNAL=1`: allow assessing sites and repositories on private networks (for an installation inside your own network). Cloud metadata addresses stay blocked.
 

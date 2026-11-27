@@ -2,7 +2,8 @@
 import { store, type Asset } from "../store.ts";
 import { json, readBody, limiter } from "../http.ts";
 import { whoAmI, AwsError, type AwsCredentials } from "../../scanners/aws.ts";
-import { putSecret } from "../secrets.ts";
+import { putSecret, dropSecret } from "../secrets.ts";
+import { ROLE_ARN, platformCredentials, platformAccount, externalIdFor, roleCredentials, setupFor } from "../awsrole.ts";
 import * as D from "../departments.ts";
 import { audit, need, sees, type Ctx } from "./ctx.ts";
 
@@ -39,10 +40,59 @@ async function identify(cred: AwsCredentials): Promise<{ accountId: string; arn:
   }
 }
 
+/** Steps into the role once, to prove it works, and says whose account it is. */
+async function tryRole(orgId: string, roleArn: string): Promise<{ accountId: string; arn: string } | string> {
+  if (!platformCredentials()) return "This installation has no AWS identity of its own, so it cannot use roles. Use a read-only key instead.";
+  try {
+    const temp = await roleCredentials(store.org(orgId)!, roleArn);
+    const me = await whoAmI(temp);
+    return { accountId: me.accountId, arn: me.arn };
+  } catch (e) {
+    if (e instanceof AwsError && /AccessDenied/.test(e.code)) return "AWS would not let Lucent Shield use this role. Check that it trusts Lucent Shield's account and requires exactly the external ID shown here.";
+    return `Could not use the role: ${e instanceof Error ? e.message : String(e)}`;
+  }
+}
+
 export async function cloudRoutes(ctx: Ctx): Promise<boolean> {
   const { req, res, path, method, org, user } = ctx;
   if (!path.startsWith("/api/v1/cloud")) return false;
   if (!need(ctx, "assets.write")) return true;
+
+  // What a customer needs to create the role: Lucent Shield's account, their organisation's external ID.
+  if (path === "/api/v1/cloud/aws/setup" && method === "GET") {
+    const acct = platformCredentials() ? await platformAccount() : null;
+    if (!acct) { json(res, 200, { available: false, reason: platformCredentials() ? "This installation's own AWS identity is not working right now." : "This installation has no AWS identity of its own yet, so only read-only keys can be used." }); return true; }
+    const externalId = externalIdFor(store.org(org.id)!);
+    json(res, 200, { available: true, lucentAccount: acct, externalId, roleName: "LucentShieldAudit", ...setupFor(acct, externalId) });
+    return true;
+  }
+
+  if (path === "/api/v1/cloud/aws/role" && method === "POST") {
+    if (!tries(org.id)) { json(res, 429, { error: "Too many attempts. Try again in a few minutes." }); return true; }
+    const body = await readBody(req);
+    if (body.authorized !== true) { json(res, 400, { error: "Confirm the account is yours, or that you are allowed to review it." }); return true; }
+    const roleArn = String(body.roleArn ?? "").trim();
+    const mm = ROLE_ARN.exec(roleArn);
+    if (!mm) { json(res, 400, { error: "Paste the role's ARN. It looks like arn:aws:iam::123456789012:role/LucentShieldAudit." }); return true; }
+    const regions = regionsOf(body.regions);
+    if (typeof regions === "string") { json(res, 400, { error: regions }); return true; }
+    const departmentId = body.departmentId ? String(body.departmentId) : null;
+    if (departmentId && !D.get(org.id, departmentId)) { json(res, 400, { error: "That department was not found." }); return true; }
+    if (ctx.scope && !(departmentId && ctx.scope.departments.has(departmentId))) { json(res, 400, { error: "Choose one of your departments for this account." }); return true; }
+    const me = await tryRole(org.id, roleArn);
+    if (typeof me === "string") { json(res, 400, { error: me }); return true; }
+    if (me.accountId !== mm[1]) { json(res, 400, { error: "The role answered for a different account than its ARN names." }); return true; }
+    const target = `aws:${me.accountId}`;
+    if (store.list(org.id).some((a) => a.kind === "cloud" && a.target === target)) { json(res, 409, { error: `AWS account ${me.accountId} is already connected. Switch it to the role from its card instead.` }); return true; }
+    const name = String(body.name ?? "").trim().slice(0, 100) || `AWS ${me.accountId}`;
+    const asset = store.add({ orgId: org.id, ownerId: user.id, name, kind: "cloud", target, authorized: true });
+    store.updateAsset(asset.id, (a) => { a.verified = true; a.verifiedBy = "aws-role"; a.departmentId = departmentId; a.cloud = { provider: "aws", method: "role", roleArn, accountId: me.accountId, arn: me.arn, keyHint: "role", regions, connectedAt: new Date().toISOString() }; });
+    store.logAuthorization({ orgId: org.id, assetId: asset.id, name, kind: "cloud", target, ip: ctx.ip, userId: user.id, email: user.email, reference: `Read-only role ${roleArn} created by the account's owner` });
+    store.addEvent({ orgId: org.id, assetId: asset.id, assetName: name, type: "added", text: `Connected AWS account ${me.accountId} through a role` });
+    audit(ctx, "cloud.connected", target, { asset: asset.id, provider: "aws", method: "role", role: roleArn, regions });
+    json(res, 200, { asset: { ...store.get(asset.id)!, findings: undefined } });
+    return true;
+  }
 
   if (path === "/api/v1/cloud/aws" && method === "POST") {
     if (!tries(org.id)) { json(res, 429, { error: "Too many attempts. Try again in a few minutes." }); return true; }
@@ -71,12 +121,28 @@ export async function cloudRoutes(ctx: Ctx): Promise<boolean> {
     return true;
   }
 
-  const m = path.match(/^\/api\/v1\/cloud\/([0-9a-f-]{36})(\/credentials)?$/);
+  const m = path.match(/^\/api\/v1\/cloud\/([0-9a-f-]{36})(\/credentials|\/role)?$/);
   if (!m) return false;
   const asset = store.get(m[1]);
   if (!asset || asset.orgId !== org.id || asset.kind !== "cloud" || !sees(ctx, asset.id) || !asset.cloud) { json(res, 404, { error: "Not found." }); return true; }
 
-  if (m[2] && method === "POST") {
+  // Moving an account from a stored key to a role: the key is deleted once the role works.
+  if (m[2] === "/role" && method === "POST") {
+    if (!tries(org.id)) { json(res, 429, { error: "Too many attempts. Try again in a few minutes." }); return true; }
+    const roleArn = String((await readBody(req)).roleArn ?? "").trim();
+    const mm = ROLE_ARN.exec(roleArn);
+    if (!mm) { json(res, 400, { error: "Paste the role's ARN. It looks like arn:aws:iam::123456789012:role/LucentShieldAudit." }); return true; }
+    if (mm[1] !== asset.cloud.accountId) { json(res, 400, { error: `This role is in account ${mm[1]}, not ${asset.cloud.accountId}.` }); return true; }
+    const me = await tryRole(org.id, roleArn);
+    if (typeof me === "string") { json(res, 400, { error: me }); return true; }
+    store.updateAsset(asset.id, (a) => { a.cloud!.method = "role"; a.cloud!.roleArn = roleArn; a.cloud!.arn = me.arn; a.cloud!.keyHint = "role"; a.verifiedBy = "aws-role"; });
+    dropSecret(asset.id);
+    audit(ctx, "cloud.moved-to-role", asset.target, { asset: asset.id, role: roleArn, keyDeleted: true });
+    json(res, 200, { ok: true, note: "The stored key was deleted. Deactivate it in AWS too." });
+    return true;
+  }
+
+  if (m[2] === "/credentials" && method === "POST") {
     if (!tries(org.id)) { json(res, 429, { error: "Too many attempts. Try again in a few minutes." }); return true; }
     const cred = credentials(await readBody(req));
     if (typeof cred === "string") { json(res, 400, { error: cred }); return true; }

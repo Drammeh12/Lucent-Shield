@@ -29,13 +29,27 @@ const ACCOUNT = "111122223333";
 const GOOD = { accessKeyId: "AKIAGOODGOODGOOD1234", secretAccessKey: "goodSecretKey0123456789abcdefghijklmnopqr" };
 const ROOT = { accessKeyId: "AKIAROOTROOTROOT1234", secretAccessKey: "rootSecretKey0123456789abcdefghijklmnopqr" };
 const OTHER = { accessKeyId: "AKIAOTHEROTHEROTH123", secretAccessKey: "otherSecretKey123456789abcdefghijklmnopq" };
+const PLATFORM = { accessKeyId: "AKIALUCENTPLATFORM12", secretAccessKey: "platformSecret0123456789abcdefghijklmnop" };
+const TEMP = { accessKeyId: "ASIATEMPTEMPTEMP1234", token: "temp-session-token" };
+const state = { externalId: "" };
 const calls: string[] = [];
 const err = (code: string, status = 400) => ({ status, body: `<ErrorResponse><Error><Type>Sender</Type><Code>${code}</Code><Message>${code} here</Message></Error></ErrorResponse>` });
 const ok = (inner: string) => ({ status: 200, body: `<?xml version="1.0" encoding="UTF-8"?><Response xmlns="https://iam.amazonaws.com/doc/2010-05-08/">${inner}</Response>` });
 
-function answer(service: string, region: string, rest: string, form: URLSearchParams, keyId: string, target: string): { status: number; body: string } {
+function answer(service: string, region: string, rest: string, form: URLSearchParams, keyId: string, target: string, token = ""): { status: number; body: string } {
   const action = form.get("Action") ?? target.replace(/^.*\./, "") ?? rest;
   calls.push(`${service}:${region}:${action || rest}`);
+  if (service === "sts" && form.get("Action") === "AssumeRole") {
+    // Like AWS: only Lucent Shield's own identity, only the trusted role name, only with the organisation's external ID.
+    if (keyId !== PLATFORM.accessKeyId) return err("AccessDenied", 403);
+    if (form.get("RoleArn") !== `arn:aws:iam::${ACCOUNT}:role/LucentShieldAudit` || !state.externalId || form.get("ExternalId") !== state.externalId) return err("AccessDenied", 403);
+    return ok(`<AssumeRoleResult><Credentials><AccessKeyId>${TEMP.accessKeyId}</AccessKeyId><SecretAccessKey>tempSecret0123456789abcdefghijklmnopqrst</SecretAccessKey><SessionToken>${TEMP.token}</SessionToken><Expiration>${new Date(Date.now() + 3600_000).toISOString()}</Expiration></Credentials></AssumeRoleResult>`);
+  }
+  if (service === "sts" && keyId === PLATFORM.accessKeyId) return ok(`<GetCallerIdentityResult><Arn>arn:aws:iam::444455556666:user/lucent-shield</Arn><UserId>AIDALUCENT</UserId><Account>444455556666</Account></GetCallerIdentityResult>`);
+  if (service === "sts" && keyId === TEMP.accessKeyId) {
+    if (token !== TEMP.token) return err("InvalidClientTokenId", 403);
+    return ok(`<GetCallerIdentityResult><Arn>arn:aws:sts::${ACCOUNT}:assumed-role/LucentShieldAudit/lucent-shield</Arn><UserId>AROAEXAMPLE:lucent-shield</UserId><Account>${ACCOUNT}</Account></GetCallerIdentityResult>`);
+  }
   if (service === "sts") {
     if (keyId === ROOT.accessKeyId) return ok(`<GetCallerIdentityResult><Arn>arn:aws:iam::${ACCOUNT}:root</Arn><UserId>${ACCOUNT}</UserId><Account>${ACCOUNT}</Account></GetCallerIdentityResult>`);
     if (keyId === OTHER.accessKeyId) return ok(`<GetCallerIdentityResult><Arn>arn:aws:iam::999988887777:user/x</Arn><UserId>AIDX</UserId><Account>999988887777</Account></GetCallerIdentityResult>`);
@@ -82,7 +96,7 @@ before(async () => {
       const [service, region, ...rest] = (req.url ?? "").replace(/^\/__aws\//, "").split("/");
       // Signed for the service and region it calls, as AWS requires.
       if (m[3] !== service || m[2] !== region) { res.writeHead(403); return res.end(err("SignatureDoesNotMatch").body); }
-      const r = answer(service, region, "/" + rest.join("/"), new URLSearchParams(body), m[1], String(req.headers["x-amz-target"] ?? ""));
+      const r = answer(service, region, "/" + rest.join("/"), new URLSearchParams(body), m[1], String(req.headers["x-amz-target"] ?? ""), String(req.headers["x-amz-security-token"] ?? ""));
       res.writeHead(r.status, { "content-type": service === "cloudtrail" ? "application/x-amz-json-1.1" : "text/xml" });
       res.end(r.body);
     });
@@ -91,7 +105,7 @@ before(async () => {
   dataDir = mkdtempSync(join(tmpdir(), "ls-cloud-"));
   const port = 20000 + Math.floor(Math.random() * 30000);
   base = `http://127.0.0.1:${port}`;
-  const env: NodeJS.ProcessEnv = { ...process.env, PORT: String(port), LUCENT_DATA_DIR: dataDir, LUCENT_TICK_MS: "3600000", LUCENT_REQUIRE_2FA: "0", LUCENT_AWS_ENDPOINT: `http://127.0.0.1:${(aws.address() as any).port}` };
+  const env: NodeJS.ProcessEnv = { ...process.env, PORT: String(port), LUCENT_DATA_DIR: dataDir, LUCENT_TICK_MS: "3600000", LUCENT_REQUIRE_2FA: "0", LUCENT_AWS_ENDPOINT: `http://127.0.0.1:${(aws.address() as any).port}`, LUCENT_AWS_ACCESS_KEY_ID: PLATFORM.accessKeyId, LUCENT_AWS_SECRET_ACCESS_KEY: PLATFORM.secretAccessKey };
   delete env.LUCENT_LIMITS; delete env.LUCENT_SECRETS_KEY;
   proc = spawn(process.execPath, [...process.execArgv, join(import.meta.dirname, "..", "src/server/server.ts")], { env, stdio: "ignore" });
   for (let i = 0; i < 100; i++) { try { await fetch(base + "/api/auth"); break; } catch { await new Promise((r) => setTimeout(r, 100)); } }
@@ -179,5 +193,52 @@ test("AWS: connect read-only, assess, findings tracked, key never shown or store
   assert.equal((await call(`/api/v1/cloud/${asset.id}`, "PATCH", { regions: "" }, other)).status, 404);
   assert.equal((await call(`/api/assets/${asset.id}`, "DELETE", undefined, me)).status, 200);
   assert.equal((db.prepare("SELECT COUNT(*) AS n FROM asset_secrets").get() as { n: number }).n, 0);
+  db.close();
+});
+
+test("AWS without a key: a role locked to the organisation's external ID; moving a key-based account to a role deletes the key", async () => {
+  const me = (await call("/api/signup", "POST", { name: "Tunde", email: "tunde@example.com", password: "Tunde-Long-Password-1" })).cookie;
+  const setup = (await call("/api/v1/cloud/aws/setup", "GET", undefined, me)).data;
+  assert.equal(setup.available, true);
+  assert.equal(setup.lucentAccount, "444455556666");
+  assert.match(setup.externalId, /^lucent-[A-Za-z0-9_-]{24}$/);
+  assert.equal((await call("/api/v1/cloud/aws/setup", "GET", undefined, me)).data.externalId, setup.externalId, "the same code every time");
+  assert.equal(setup.trust.Statement[0].Condition.StringEquals["sts:ExternalId"], setup.externalId);
+  assert.equal(setup.template.Resources.LucentShieldAudit.Properties.ManagedPolicyArns[0], "arn:aws:iam::aws:policy/SecurityAudit");
+  // Another organisation gets a different code.
+  const other = (await call("/api/signup", "POST", { name: "Kemi", email: "kemi@example.com", password: "Kemi-Long-Password-1" })).cookie;
+  assert.notEqual((await call("/api/v1/cloud/aws/setup", "GET", undefined, other)).data.externalId, setup.externalId);
+
+  // Start with a key, then move to the role.
+  const keyed = (await call("/api/v1/cloud/aws", "POST", { ...GOOD, authorized: true }, me)).data.asset;
+  state.externalId = setup.externalId;
+  assert.match((await call(`/api/v1/cloud/${keyed.id}/role`, "POST", { roleArn: `arn:aws:iam::${ACCOUNT}:role/SomethingElse` }, me)).data.error, /would not let Lucent Shield use this role/);
+  assert.match((await call(`/api/v1/cloud/${keyed.id}/role`, "POST", { roleArn: "arn:aws:iam::999988887777:role/LucentShieldAudit" }, me)).data.error, /not 111122223333/);
+  // The role trusts only this organisation's code: another organisation's code is refused.
+  state.externalId = "lucent-someone-elses-code-000000";
+  assert.equal((await call(`/api/v1/cloud/${keyed.id}/role`, "POST", { roleArn: `arn:aws:iam::${ACCOUNT}:role/LucentShieldAudit` }, me)).status, 400);
+  state.externalId = setup.externalId;
+  const moved = await call(`/api/v1/cloud/${keyed.id}/role`, "POST", { roleArn: `arn:aws:iam::${ACCOUNT}:role/LucentShieldAudit` }, me);
+  assert.equal(moved.status, 200);
+  const db = new DatabaseSync(join(dataDir, "lucent.db"));
+  assert.equal(db.prepare("SELECT COUNT(*) AS n FROM asset_secrets WHERE asset_id = ?").get(keyed.id)!.n, 0, "the key is deleted");
+  assert.equal((await call(`/api/assets/${keyed.id}`, "GET", undefined, me)).data.asset.cloud.method, "role");
+
+  // Each assessment steps into the role for an hour; nothing is stored.
+  calls.length = 0;
+  const scan = await call(`/api/assets/${keyed.id}/scan`, "POST", { authorized: true }, me);
+  assert.equal(scan.status, 200);
+  assert.ok(calls.includes("sts:us-east-1:AssumeRole"));
+  assert.ok(scan.data.asset.findings.some((f: any) => f.rule === "cloud.aws.s3-public-policy"));
+  assert.ok(!scan.data.asset.findings.some((f: any) => f.rule === "scan.failed"));
+  assert.equal((await call("/api/v1/ledger?action=cloud.moved-to-role", "GET", undefined, me)).data.entries.length, 1);
+
+  // Connecting straight with a role, in an organisation that has none yet.
+  await call(`/api/assets/${keyed.id}`, "DELETE", undefined, me);
+  const fresh = await call("/api/v1/cloud/aws/role", "POST", { roleArn: `arn:aws:iam::${ACCOUNT}:role/LucentShieldAudit`, authorized: true, name: "Prod (role)" }, me);
+  assert.equal(fresh.status, 200);
+  assert.equal(fresh.data.asset.cloud.method, "role");
+  assert.equal(db.prepare("SELECT COUNT(*) AS n FROM asset_secrets").get()!.n, 0);
+  assert.equal((await call("/api/v1/cloud/aws/role", "POST", { roleArn: `arn:aws:iam::${ACCOUNT}:role/LucentShieldAudit`, authorized: true }, me)).status, 409);
   db.close();
 });

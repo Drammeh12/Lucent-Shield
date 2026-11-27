@@ -1,6 +1,16 @@
-# Implementation report: Lucent Shield 0.27 and Bash Cloud
+# Implementation report: Lucent Shield 0.28 and Bash Cloud
 
 Stage 1 of the Master Product Architecture directive: **foundation and the Bash Cloud link**, chosen by the founder from three options. Database: SQLite now, PostgreSQL-ready. Two-step login: stays compulsory for everyone.
+
+## Stage 9a (0.28): AWS without a stored key
+
+- **A read-only role instead of a key.** The customer creates a role, LucentShieldAudit, with only the SecurityAudit policy, trusting Lucent Shield's AWS account and requiring their organisation's external ID. Lucent Shield stores only the role's ARN; each assessment steps into it for one hour (`sts:AssumeRole`).
+- **Two ways to create it**: a CloudFormation template downloaded from the Integrations page (Create stack, Upload a template file), or the IAM console steps, with Lucent Shield's account number and the external ID shown.
+- **Accounts connected with a key can switch to a role**: once the role works, the stored key is deleted, and the person is told to deactivate it in AWS.
+- **The confused deputy is closed**: the external ID is made by Lucent Shield, one per organisation, never chosen by a customer, so nobody can point Lucent Shield at another company's role. The role's account must match its ARN.
+- Needs the installation's own AWS identity (`LUCENT_AWS_ACCESS_KEY_ID`, `LUCENT_AWS_SECRET_ACCESS_KEY`), which should have no permission except `sts:AssumeRole`. Without it, the page offers only the key method.
+- Files: `src/server/awsrole.ts`, `assumeRole` in `src/scanners/aws.ts`, routes in `routes/cloud.ts`. Tests: **100 of 100** (the stand-in AWS checks the caller, the role name, the external ID and the session token like AWS does; another organisation's code is refused; the key is deleted after the move; nothing is stored for role-based accounts).
+- As with the key method, this was tested against a stand-in, not a real AWS account.
 
 ## Stage 8 (0.27): the Overview
 

@@ -151,6 +151,11 @@ Read-only review with an access key the owner creates (an IAM user with only the
 |---|---|---|
 | `POST /api/v1/cloud/aws` | assets.write | `{accessKeyId, secretAccessKey, sessionToken?, name?, regions?, departmentId?, authorized: true}`. Asks AWS who the key belongs to (`sts:GetCallerIdentity`); one connection per account per organisation |
 | `POST /api/v1/cloud/:assetId/credentials` | assets.write | Replace the key; it must belong to the same account |
+| `GET /api/v1/cloud/aws/setup` | assets.write | Whether roles can be used here, Lucent Shield's AWS account, this organisation's external ID (made once, never chosen by a customer), the trust policy and a CloudFormation template |
+| `POST /api/v1/cloud/aws/role` | assets.write | `{roleArn, name?, regions?, departmentId?, authorized: true}`. Steps into the role once to prove it works and confirms the account; stores no secret |
+| `POST /api/v1/cloud/:assetId/role` | assets.write | `{roleArn}`: moves a key-based account to a role in the same account, then deletes the stored key |
+
+With a role, every assessment calls `sts:AssumeRole` with this organisation's external ID for one-hour credentials, signed by the installation's own identity (`LUCENT_AWS_ACCESS_KEY_ID`).
 | `PATCH /api/v1/cloud/:assetId` | assets.write | `{regions}` (empty for every enabled region) |
 
 Checks: root user MFA and access keys, password policy, console users without MFA, active keys older than 90 days, security groups open to the internet (all traffic, or SSH, RDP, database and other admin ports), default EBS encryption, public buckets (policy or ACL), buckets without Block Public Access, a logging multi-region CloudTrail trail. A check the key may not make is listed in `cloud.aws.not-permitted`, never counted as passed. Requests are signed with SigV4 (tested against AWS's published test suite).

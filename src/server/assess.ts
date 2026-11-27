@@ -4,6 +4,7 @@ import { runScan, VERSION } from "../engine.ts";
 import { scanAws, AwsError, type AwsCredentials } from "../scanners/aws.ts";
 import { scanOptionsFor } from "./access.ts";
 import { getSecret } from "./secrets.ts";
+import { roleCredentials } from "./awsrole.ts";
 import { store, type Asset } from "./store.ts";
 import type { ScanResult } from "../types.ts";
 
@@ -11,7 +12,11 @@ export async function assess(asset: Asset, userId?: string): Promise<ScanResult>
   if (asset.kind !== "cloud") return runScan(asset.kind, asset.target, scanOptionsFor(userId ?? asset.ownerId));
   const now = new Date().toISOString();
   const fail = (title: string, detail: string, remediation: string): ScanResult => ({ tool: "Lucent Shield", version: VERSION, target: asset.target, mode: "cloud", startedAt: now, finishedAt: now, filesScanned: 0, findings: [{ rule: "scan.failed", severity: "info", category: "cloud", title, detail, remediation }] });
-  const cred = getSecret<AwsCredentials>(asset.id);
+  let cred: AwsCredentials | null;
+  if (asset.cloud?.method === "role" && asset.cloud.roleArn) {
+    try { cred = await roleCredentials(store.org(asset.orgId!)!, asset.cloud.roleArn); }
+    catch (e) { return fail("Lucent Shield could not use the role", e instanceof Error ? e.message : String(e), "Check the role still exists, trusts Lucent Shield's account and requires this organisation's external ID (shown on the Integrations page)."); }
+  } else cred = getSecret<AwsCredentials>(asset.id);
   if (!cred) return fail("No access stored for this account", "The access key for this account was removed.", "Connect the account again from Integrations.");
   try {
     const r = await scanAws(cred, { regions: asset.cloud?.regions });

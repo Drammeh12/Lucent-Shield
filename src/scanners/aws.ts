@@ -163,6 +163,18 @@ export async function whoAmI(cred: AwsCredentials, fetcher: Fetch = fetch): Prom
   return { accountId: text(x, "Account"), arn: text(x, "Arn"), userId: text(x, "UserId") };
 }
 
+/**
+ * Steps into a customer's role for one hour. The role trusts Lucent Shield's
+ * AWS account only when this organisation's external ID is given, so no other
+ * customer of Lucent Shield can point it at someone else's account.
+ */
+export async function assumeRole(platform: AwsCredentials, roleArn: string, externalId: string, sessionName: string, fetcher: Fetch = fetch): Promise<AwsCredentials & { expiration: string }> {
+  const x = await new Aws(platform, fetcher).query("sts", "us-east-1", { Action: "AssumeRole", Version: "2011-06-15", RoleArn: roleArn, ExternalId: externalId, RoleSessionName: sessionName.replace(/[^\w+=,.@-]/g, "-").slice(0, 64), DurationSeconds: "3600" });
+  const c = first(x, "Credentials");
+  if (!c) throw new AwsError("NoCredentials", "AWS did not return credentials for the role.", 0);
+  return { accessKeyId: text(c, "AccessKeyId"), secretAccessKey: text(c, "SecretAccessKey"), sessionToken: text(c, "SessionToken"), expiration: text(c, "Expiration") };
+}
+
 export async function scanAws(cred: AwsCredentials, opts: AwsScanOptions = {}): Promise<ScanResult & { inventory: { regions: string[]; users: number; buckets: number; securityGroups: number; trails: number } }> {
   const startedAt = new Date().toISOString();
   const aws = new Aws(cred, opts.fetcher);

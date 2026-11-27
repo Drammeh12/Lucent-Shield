@@ -123,7 +123,7 @@ window.LucentWorkspace = function (h) {
     "member.invited": "Member invited", "member.joined": "Member joined", "member.removed": "Member removed", "member.left": "Member left", "member.role-changed": "Role changed", "member.invite-cancelled": "Invitation cancelled", "member.invite-declined": "Invitation declined",
     "plan.changed": "Plan changed", "ledger.verified": "Ledger checked", "ledger.exported": "Ledger exported", "ledger.started": "Ledger started", "data.imported": "Data moved into the database",
     "department.created": "Department created", "department.renamed": "Department renamed", "department.deleted": "Department deleted", "department.member-added": "Added to a department", "department.member-removed": "Removed from a department", "department.lead-named": "Department lead named", "asset.department-changed": "Asset moved to a department", "member.limited-to-departments": "Member limited to departments", "member.limit-lifted": "Member given whole access",
-    "cloud.connected": "Cloud account connected", "cloud.key-replaced": "Cloud access key replaced", "cloud.regions-changed": "Cloud regions changed", "agent.created": "Server added", "agent.token-replaced": "Agent token replaced", "agent.first-report": "First report from an agent", "agent.silent": "Agent stopped reporting", "agent.reporting-again": "Agent reporting again",
+    "cloud.connected": "Cloud account connected", "cloud.key-replaced": "Cloud access key replaced", "cloud.regions-changed": "Cloud regions changed", "cloud.moved-to-role": "Cloud account moved to a role", "agent.created": "Server added", "agent.token-replaced": "Agent token replaced", "agent.first-report": "First report from an agent", "agent.silent": "Agent stopped reporting", "agent.reporting-again": "Agent reporting again",
     "compliance.exported": "Compliance evidence exported", "compliance.attested": "Compliance statement made", "compliance.not_applicable": "Control marked not applicable", "compliance.withdrawn": "Compliance statement withdrawn",
     "remediation.proposed": "Repair proposed", "remediation.approved": "Repair approved", "remediation.succeeded": "Repair done", "remediation.failed": "Repair failed", "remediation.rejected": "Repair rejected", "remediation.cancelled": "Repair cancelled", "remediation.blocked": "Repair blocked",
     "automation.org-off": "Repairs stopped (emergency switch)", "automation.org-on": "Repairs allowed again", "automation.policy-changed": "Repair policy changed", "automation.global-off": "All repairs stopped by the platform admin", "automation.global-on": "Repairs allowed again by the platform admin",
@@ -176,6 +176,7 @@ window.LucentWorkspace = function (h) {
     el.innerHTML = `<div class="empty">Loading…</div>`;
     let d;
     try { d = await api("/api/v1/integrations"); } catch (ex) { el.innerHTML = `<div class="empty">${esc(ex.message)}</div>`; return; }
+    if (ctx?.perms?.includes("assets.write")) { try { d.awsSetup = await api("/api/v1/cloud/aws/setup"); } catch { d.awsSetup = null; } }
     const tag = (s) => `<span class="tag ${STATE[s][0]}">${STATE[s][1]}</span>`;
     const b = d.bashcloud;
     el.innerHTML = `
@@ -201,10 +202,26 @@ window.LucentWorkspace = function (h) {
   function cloudPanel(d, ctx) {
     const write = ctx.perms.includes("assets.write");
     return `<div class="pnl adm-block intg"><div class="ph"><h3>${ic("globe", 16)} Amazon Web Services</h3>${d.clouds.length ? `<span class="tag secure">${d.clouds.length} connected</span>` : `<span class="tag secure">Available</span>`}</div>
-      <p>Lucent Shield reviews an AWS account's security settings with a read-only key: the root user, people without MFA, old keys, network rules open to the internet, public storage buckets, audit logging and disk encryption. It only reads; it never changes anything.</p>
-      ${d.clouds.length ? `<div class="adm-table"><table><thead><tr><th>Account</th><th>Key</th><th>Regions</th><th>Last assessed</th><th>State</th><th></th></tr></thead><tbody>${d.clouds.map((c) => `<tr data-cid="${esc(c.id)}"><td><b>${esc(c.name)}</b><div class="sub mono">${esc(c.accountId || "")}</div></td><td class="mono">${esc(c.keyHint || "")}</td><td>${c.regions.length ? esc(c.regions.join(", ")) : "All enabled"}</td><td>${c.lastScanAt ? timeAgo(c.lastScanAt) : "Not yet"}</td><td>${shieldTag(c.shield)}</td>
-        <td>${write ? `<button class="linkbtn" data-cscan type="button">Assess now</button><button class="linkbtn" data-ckey type="button">Replace key</button>` : ""}</td></tr>`).join("")}</tbody></table></div>` : ""}
-      ${write ? `<details class="adv" ${d.clouds.length ? "" : "open"}><summary>Connect ${d.clouds.length ? "another" : "an"} AWS account</summary>
+      <p>Lucent Shield reviews an AWS account's security settings through a read-only role (or a read-only key): the root user, people without MFA, old keys, network rules open to the internet, public storage buckets, audit logging and disk encryption. It only reads; it never changes anything.</p>
+      ${d.clouds.length ? `<div class="adm-table"><table><thead><tr><th>Account</th><th>Access</th><th>Regions</th><th>Last assessed</th><th>State</th><th></th></tr></thead><tbody>${d.clouds.map((c) => `<tr data-cid="${esc(c.id)}"><td><b>${esc(c.name)}</b><div class="sub mono">${esc(c.accountId || "")}</div></td><td>${c.method === "role" ? `<span class="tag secure">Role, no key stored</span>` : `<span class="mono">${esc(c.keyHint || "")}</span>`}</td><td>${c.regions.length ? esc(c.regions.join(", ")) : "All enabled"}</td><td>${c.lastScanAt ? timeAgo(c.lastScanAt) : "Not yet"}</td><td>${shieldTag(c.shield)}</td>
+        <td>${write ? `<button class="linkbtn" data-cscan type="button">Assess now</button>${c.method === "role" ? "" : `${d.awsSetup?.available ? `<button class="linkbtn" data-crole type="button">Switch to a role</button>` : ""}<button class="linkbtn" data-ckey type="button">Replace key</button>`}` : ""}</td></tr>`).join("")}</tbody></table></div>` : ""}
+      ${write && d.awsSetup?.available ? `<details class="adv" ${d.clouds.length ? "" : "open"}><summary>Connect ${d.clouds.length ? "another" : "an"} AWS account with a role (recommended, no key)</summary>
+        <p class="faint small">You create a read-only role in your account that only Lucent Shield can use, and only with your organisation's own code. Nothing secret is given to Lucent Shield.</p>
+        <ol class="steps-small">
+          <li>Open CloudFormation in your AWS console, choose Create stack, With new resources, Upload a template file, and upload <button class="linkbtn" id="awsTpl" type="button">this template</button>. It creates the role <b>LucentShieldAudit</b> with only the SecurityAudit policy.</li>
+          <li>Or create it by hand: IAM, Roles, Create role, AWS account, Another AWS account: <b class="mono">${esc(d.awsSetup.lucentAccount)}</b>. Tick Require external ID and enter <b class="mono">${esc(d.awsSetup.externalId)}</b>. Attach <b>SecurityAudit</b> and name it LucentShieldAudit.</li>
+          <li>Copy the role's ARN (from the stack's Outputs, or the role's page) and paste it below.</li>
+        </ol>
+        <form id="awsRoleForm" class="cform">
+          <input name="name" maxlength="100" placeholder="Name, e.g. Production" aria-label="Name">
+          <input name="roleArn" required maxlength="600" placeholder="arn:aws:iam::123456789012:role/LucentShieldAudit" aria-label="Role ARN" spellcheck="false">
+          <input name="regions" maxlength="400" placeholder="Regions (optional, e.g. eu-west-2, us-east-1)" aria-label="Regions">
+          ${deptSelect(ctx)}
+          <label class="agree"><input type="checkbox" name="authorized"><span>This AWS account is ours (or I am allowed to review it), and I permit Lucent Shield to read its security settings through this role, now and on a schedule if monitored. This permission is recorded.</span></label>
+          <button class="btn small" type="submit">Connect and assess</button><div class="err" id="awsRoleErr" role="alert"></div>
+        </form>
+      </details>` : ""}
+      ${write ? `<details class="adv" ${d.clouds.length || d.awsSetup?.available ? "" : "open"}><summary>Connect ${d.clouds.length ? "another" : "an"} AWS account with a read-only key</summary>
         <ol class="steps-small">
           <li>In the AWS console, open IAM, Users, and create a user named <b>lucent-shield-audit</b> without console access.</li>
           <li>Attach only the AWS managed policy <b>SecurityAudit</b>. It can read settings and nothing else.</li>
@@ -277,6 +294,30 @@ window.LucentWorkspace = function (h) {
       const ok = await confirmBox({ title: "Replace the access key", body: `<p>Use a new read-only key for the same AWS account. The old one is forgotten; deactivate it in AWS afterwards.</p><label class="lf">Access key ID<input id="rkId" autocomplete="off" spellcheck="false"></label><label class="lf">Secret access key<input id="rkSecret" type="password" autocomplete="new-password"></label>`, go: "Replace" });
       if (!ok) return;
       try { await api(`/api/v1/cloud/${id}/credentials`, { method: "POST", body: { accessKeyId: document.getElementById("rkId")?.value.trim(), secretAccessKey: document.getElementById("rkSecret")?.value.trim() } }); reload(); } catch (ex) { alert(ex.message); }
+    }; });
+    const tpl = el.querySelector("#awsTpl");
+    if (tpl) tpl.onclick = async () => {
+      const s = await api("/api/v1/cloud/aws/setup");
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(new Blob([JSON.stringify(s.template, null, 2)], { type: "application/json" }));
+      a.download = "lucent-shield-role.json"; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    };
+    const role = el.querySelector("#awsRoleForm");
+    if (role) role.onsubmit = async (e) => {
+      e.preventDefault();
+      const err = el.querySelector("#awsRoleErr"), btn = role.querySelector("button[type=submit]");
+      err.textContent = ""; btn.disabled = true; btn.textContent = "Trying the role…";
+      try {
+        const a = (await api("/api/v1/cloud/aws/role", { method: "POST", body: { name: val(role, "name"), roleArn: val(role, "roleArn"), regions: val(role, "regions"), departmentId: val(role, "departmentId") || null, authorized: role.authorized.checked } })).asset;
+        btn.textContent = "Assessing the account…";
+        try { await api(`/api/assets/${a.id}/scan`, { method: "POST", body: { authorized: true } }); } catch (ex) { alert(ex.message); }
+        reload();
+      } catch (ex) { err.textContent = ex.message; btn.disabled = false; btn.textContent = "Connect and assess"; }
+    };
+    el.querySelectorAll("[data-crole]").forEach((b) => { b.onclick = async () => {
+      const ok = await confirmBox({ title: "Switch to a role", body: `<p>Create the LucentShieldAudit role in this account (steps above), then paste its ARN. Once it works, the stored key is deleted.</p><label class="lf">Role ARN<input id="swRole" spellcheck="false" placeholder="arn:aws:iam::123456789012:role/LucentShieldAudit"></label>`, go: "Switch" });
+      if (!ok) return;
+      try { const r = await api(`/api/v1/cloud/${b.closest("tr").dataset.cid}/role`, { method: "POST", body: { roleArn: document.getElementById("swRole")?.value.trim() } }); alert(r.note); reload(); } catch (ex) { alert(ex.message); }
     }; });
     const srv = el.querySelector("#srvForm");
     if (srv) srv.onsubmit = async (e) => {

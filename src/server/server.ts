@@ -150,7 +150,7 @@ const server = createServer(async (req, res) => {
     const path = url.pathname;
     if (path === "/.well-known/lucent-signing-key") return json(res, 200, signingKeyBody(), { "Cache-Control": "public, max-age=3600" });
     if (path.startsWith("/api/")) return await api(req, res, url);
-    if (path === "/agent/lucent-agent.mjs") { await agentPublicRoutes(req, res, path, req.method ?? "GET"); return; }
+    if (path === "/agent/lucent-agent.mjs" || path === "/agent/kubernetes.yaml") { await agentPublicRoutes(req, res, path, req.method ?? "GET"); return; }
     if (PAGES[path]) return serveStatic(res, "/" + PAGES[path]);
     return serveStatic(res, path);
   } catch (err) {

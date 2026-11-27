@@ -1,0 +1,94 @@
+# Lucent Shield agent for Kubernetes.
+# A read-only role (get and list on pods, services, namespaces, network policies
+# and cluster role bindings: never secrets or config maps), and the agent as a
+# small, locked-down pod in its own namespace. Before applying, create the
+# namespace and the secret with the token, as Lucent Shield shows you.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: lucent-shield
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: lucent-agent
+  namespace: lucent-shield
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: lucent-shield-reader
+rules:
+  - apiGroups: [""]
+    resources: ["pods", "services", "namespaces"]
+    verbs: ["get", "list"]
+  - apiGroups: ["networking.k8s.io"]
+    resources: ["networkpolicies"]
+    verbs: ["get", "list"]
+  - apiGroups: ["rbac.authorization.k8s.io"]
+    resources: ["clusterrolebindings"]
+    verbs: ["get", "list"]
+  - nonResourceURLs: ["/version"]
+    verbs: ["get"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: lucent-shield-reader
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: lucent-shield-reader
+subjects:
+  - kind: ServiceAccount
+    name: lucent-agent
+    namespace: lucent-shield
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: lucent-agent-program
+  namespace: lucent-shield
+data:
+  lucent-agent.mjs: |
+__AGENT_SCRIPT__
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: lucent-agent
+  namespace: lucent-shield
+spec:
+  replicas: 1
+  selector:
+    matchLabels: { app: lucent-agent }
+  template:
+    metadata:
+      labels: { app: lucent-agent }
+    spec:
+      serviceAccountName: lucent-agent
+      automountServiceAccountToken: true
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: agent
+          image: node:22-alpine
+          command: ["node", "/agent/lucent-agent.mjs"]
+          env:
+            - { name: LUCENT_URL, value: "__LUCENT_URL__" }
+            - { name: LUCENT_AGENT_TOKEN, valueFrom: { secretKeyRef: { name: lucent-agent, key: token } } }
+            - { name: LUCENT_CLUSTER_NAME, valueFrom: { secretKeyRef: { name: lucent-agent, key: cluster, optional: true } } }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: ["ALL"] }
+          resources:
+            requests: { cpu: 10m, memory: 48Mi }
+            limits: { cpu: 200m, memory: 128Mi }
+          volumeMounts:
+            - { name: program, mountPath: /agent, readOnly: true }
+      volumes:
+        - name: program
+          configMap: { name: lucent-agent-program }

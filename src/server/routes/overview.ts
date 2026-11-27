@@ -15,7 +15,7 @@ import { assetScope, sees, type Ctx } from "./ctx.ts";
 const DAY = 86_400_000;
 type Health = "healthy" | "warning" | "critical" | "unassessed";
 const health = (a: Asset): Health => (!a.lastScanAt || a.shield === "new" ? "unassessed" : a.shield === "exposed" ? "critical" : a.shield === "at_risk" ? "warning" : "healthy");
-const group = (a: Asset) => (a.provider === "bashcloud" ? "bashcloud" : a.kind === "cloud" ? "aws" : a.kind === "host" ? "servers" : a.kind === "web" ? "websites" : a.kind === "repo" ? "code" : "other");
+const group = (a: Asset) => (a.provider === "bashcloud" ? "bashcloud" : a.kind === "cloud" ? (a.cloud?.provider ?? "aws") : a.kind === "host" ? "servers" : a.kind === "web" ? "websites" : a.kind === "repo" ? "code" : "other");
 
 /** What happened, newest first, as short lines with a level. */
 function feed(ctx: Ctx, ids: Set<string> | null) {
@@ -59,7 +59,7 @@ export async function overviewRoutes(ctx: Ctx): Promise<boolean> {
       const h = health(a); counts[h]++;
       const g = (groups[group(a)] ??= { count: 0, healthy: 0, warning: 0, critical: 0, unassessed: 0 });
       g.count++; g[h]++;
-      if (a.kind === "cloud" && a.cloud?.inventory?.regions) g.regions = [...new Set([...(g.regions ?? []), ...a.cloud.inventory.regions])];
+      if (a.kind === "cloud" && a.cloud?.provider !== "azure" && a.cloud?.provider !== "gcp" && a.cloud?.inventory?.regions) g.regions = [...new Set([...(g.regions ?? []), ...a.cloud.inventory.regions])];
     }
     const fm = findingMetrics(org.id, Date.now(), scope);
     const im = incidentMetrics(org.id, Date.now(), scope);

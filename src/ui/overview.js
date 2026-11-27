@@ -29,11 +29,13 @@ window.LucentOverview = function (h) {
   const GROUPS = [
     ["bashcloud", "server", "Bash Cloud", "app", "apps", "integrations"],
     ["aws", "globe", "AWS", "account", "accounts", "integrations"],
-    ["servers", "server", "Servers", "server", "servers", "integrations"],
+    ["azure", "globe", "Azure", "subscription", "subscriptions", "integrations"],
+    ["gcp", "globe", "Google Cloud", "project", "projects", "integrations"],
+    ["servers", "server", "Servers", "server or cluster", "servers and clusters", "integrations"],
     ["websites", "globe", "Websites", "site", "sites", "assets"],
     ["code", "code", "Code", "repository", "repositories", "assets"],
   ];
-  const SPOTS = ["g-tl", "g-tr", "g-ml", "g-mr", "g-bl", "g-br"];
+  const SPOTS = ["g-tl", "g-tr", "g-ml", "g-mr", "g-bl", "g-br", "g-tc", "g-bc"];
 
   function tile(cls, icon, n, label, sub, view, subCls = "") {
     return `<button type="button" class="ov-tile ${cls}" data-go="${view}"><span class="ov-ti">${ic(icon, 22)}</span><span class="ov-tb"><b>${n}</b><span class="ov-tl">${label}</span><span class="ov-ts ${subCls}">${sub}</span></span></button>`;

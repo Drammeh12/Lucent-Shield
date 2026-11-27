@@ -189,7 +189,9 @@ window.LucentWorkspace = function (h) {
           ${b.admin.lastError ? `<p class="err">${esc(b.admin.lastError)}</p>` : ""}
           ${b.admin.recentEvents.length ? `<div class="adm-table"><table><thead><tr><th>Received</th><th>Type</th><th>Status</th></tr></thead><tbody>${b.admin.recentEvents.map((e) => `<tr><td>${timeAgo(e.receivedAt)}</td><td>${esc(e.type)}</td><td>${esc(e.status)}</td></tr>`).join("")}</tbody></table></div>` : ""}</details>` : ""}
       </div>
-      ${cloudPanel(d, ctx)}
+      ${cloudPanel({ ...d, clouds: d.clouds.filter((c) => c.provider === "aws") }, ctx)}
+      ${otherCloudPanel(d, ctx, "azure")}
+      ${otherCloudPanel(d, ctx, "gcp")}
       ${serversPanel(d, ctx)}
       <div class="intg-grid">${d.others.map((o) => `<div class="pnl intg"><div class="ph"><h3>${esc(o.name)}</h3>${tag(o.state)}</div><p>${esc(o.how)}</p></div>`).join("")}</div>`;
     wireCloud(el, ctx, () => integrationsView(el, ctx));
@@ -241,16 +243,46 @@ window.LucentWorkspace = function (h) {
     </div>`;
   }
 
+  const CLOUD = {
+    azure: { name: "Microsoft Azure", unit: "subscription", intro: "Lucent Shield reviews a subscription's security settings with a read-only app registration: network security groups open to the internet, storage that can be made public, SQL servers open to every address, key vault protection, how many Owners there are, Defender and the activity log. It only reads.",
+      steps: ["In Microsoft Entra ID, App registrations, create a registration named lucent-shield-audit. Copy its Application (client) ID and Directory (tenant) ID.", "Under Certificates and secrets, add a client secret and copy its Value.", "In the subscription, Access control (IAM), Add role assignment: give lucent-shield-audit the <b>Reader</b> role (and <b>Security Reader</b> for Defender). Nothing more."],
+      fields: `<input name="tenantId" required maxlength="100" placeholder="Directory (tenant) ID" aria-label="Directory (tenant) ID" spellcheck="false"><input name="clientId" required maxlength="40" placeholder="Application (client) ID" aria-label="Application (client) ID" spellcheck="false"><input name="clientSecret" required type="password" maxlength="200" placeholder="Client secret Value" aria-label="Client secret value" autocomplete="new-password"><input name="subscriptionId" maxlength="40" placeholder="Subscription ID (if it can see more than one)" aria-label="Subscription ID" spellcheck="false">` },
+    gcp: { name: "Google Cloud", unit: "project", intro: "Lucent Shield reviews a project's security settings with a read-only service account: roles granted to everyone, broad service accounts, firewall rules open to the internet, public buckets, old keys and Cloud SQL open to every address. It only reads.",
+      steps: ["In IAM and Admin, Service accounts, create lucent-shield-audit in the project.", "Grant it only <b>Viewer</b> and <b>Security Reviewer</b>.", "Open it, Keys, Add key, Create new key, JSON. Paste the whole file below, then delete your downloaded copy."],
+      fields: `<textarea name="key" required rows="4" placeholder='Paste the whole JSON key file: { "type": "service_account", ... }' aria-label="Service account JSON key" spellcheck="false"></textarea>` },
+  };
+  function otherCloudPanel(d, ctx, provider) {
+    const P = CLOUD[provider], write = ctx.perms.includes("assets.write");
+    const list = d.clouds.filter((c) => c.provider === provider);
+    return `<div class="pnl adm-block intg"><div class="ph"><h3>${ic("globe", 16)} ${P.name}</h3>${list.length ? `<span class="tag secure">${list.length} connected</span>` : `<span class="tag secure">Available</span>`}</div>
+      <p>${P.intro}</p>
+      ${list.length ? `<div class="adm-table"><table><thead><tr><th>${P.unit === "project" ? "Project" : "Subscription"}</th><th>Access</th><th>Last assessed</th><th>State</th><th></th></tr></thead><tbody>${list.map((c) => `<tr data-cid="${esc(c.id)}" data-provider="${provider}"><td><b>${esc(c.name)}</b><div class="sub mono">${esc(c.accountId || "")}</div></td><td class="mono">${esc(c.keyHint || "")}</td><td>${c.lastScanAt ? timeAgo(c.lastScanAt) : "Not yet"}</td><td>${shieldTag(c.shield)}</td>
+        <td>${write ? `<button class="linkbtn" data-cscan type="button">Assess now</button><button class="linkbtn" data-oreplace type="button">Replace ${provider === "gcp" ? "key" : "secret"}</button>` : ""}</td></tr>`).join("")}</tbody></table></div>` : ""}
+      ${write ? `<details class="adv"><summary>Connect ${list.length ? "another" : "a"} ${P.unit}</summary>
+        <ol class="steps-small">${P.steps.map((x) => `<li>${x}</li>`).join("")}</ol>
+        <form class="cform" data-cloud="${provider}">
+          <input name="name" maxlength="100" placeholder="Name, e.g. Production" aria-label="Name">
+          ${P.fields}
+          ${deptSelect(ctx)}
+          <label class="agree"><input type="checkbox" name="authorized"><span>This ${P.unit} is ours (or I am allowed to review it), and I permit Lucent Shield to read its security settings with this access, now and on a schedule if monitored. This permission is recorded.</span></label>
+          <button class="btn small" type="submit">Connect and assess</button><div class="err" role="alert"></div>
+        </form>
+        <p class="adm-note">The ${provider === "gcp" ? "key" : "secret"} is encrypted before it is stored, never shown again, and used only to read. Connecting without any secret (workload identity federation) is planned.</p>
+      </details>` : ""}
+    </div>`;
+  }
+
   function serversPanel(d, ctx) {
     const write = ctx.perms.includes("assets.write");
     const state = (x) => x.silentSince ? `<span class="tag exposed">Silent since ${timeAgo(x.silentSince)}</span>` : x.lastReportAt ? `<span class="tag secure">Reporting</span>` : `<span class="tag at_risk">Waiting for the agent</span>`;
-    return `<div class="pnl adm-block intg"><div class="ph"><h3>${ic("server", 16)} Servers with Docker</h3>${d.servers.length ? `<span class="tag secure">${d.servers.length} added</span>` : `<span class="tag secure">Available</span>`}</div>
-      <p>A small agent on your server reads how Docker is set up and reports every few minutes. Lucent Shield checks each container for risky settings: privileged mode, the Docker socket inside a container, databases published to the internet, root users, old images. The agent only reads, and never sends environment variables, files or logs.</p>
-      ${d.servers.length ? `<div class="adm-table"><table><thead><tr><th>Server</th><th>Docker</th><th>Containers</th><th>Last report</th><th>Agent</th><th>State</th><th></th></tr></thead><tbody>${d.servers.map((x) => `<tr data-sid="${esc(x.id)}"><td><b>${esc(x.name)}</b>${x.hostname ? `<div class="sub mono">${esc(x.hostname)}</div>` : ""}</td><td>${esc(x.docker || "")}</td><td>${x.containers}</td><td>${x.lastReportAt ? timeAgo(x.lastReportAt) : "None yet"}</td><td>${state(x)}</td><td>${x.lastReportAt ? shieldTag(x.shield) : ""}</td>
+    return `<div class="pnl adm-block intg"><div class="ph"><h3>${ic("server", 16)} Servers and Kubernetes clusters</h3>${d.servers.length ? `<span class="tag secure">${d.servers.length} added</span>` : `<span class="tag secure">Available</span>`}</div>
+      <p>A small agent reads how Docker, or a Kubernetes cluster, is set up and reports every few minutes. Lucent Shield checks for risky settings: privileged containers, the container runtime's socket inside a workload, databases exposed to the internet, root users, cluster-admin given away, namespaces without network policies. The agent only reads, and never sends environment variables, secrets, files or logs.</p>
+      ${d.servers.length ? `<div class="adm-table"><table><thead><tr><th>Server or cluster</th><th>Version</th><th>Workloads</th><th>Last report</th><th>Agent</th><th>State</th><th></th></tr></thead><tbody>${d.servers.map((x) => `<tr data-sid="${esc(x.id)}"><td><b>${esc(x.name)}</b><div class="sub">${x.platform === "kubernetes" ? "Kubernetes" : "Docker"}${x.hostname ? ` · <span class="mono">${esc(x.hostname)}</span>` : ""}</div></td><td>${esc(x.docker || "")}</td><td>${x.containers}</td><td>${x.lastReportAt ? timeAgo(x.lastReportAt) : "None yet"}</td><td>${state(x)}</td><td>${x.lastReportAt ? shieldTag(x.shield) : ""}</td>
         <td>${write ? `<button class="linkbtn" data-stoken type="button">New token</button>` : ""}</td></tr>`).join("")}</tbody></table></div>` : ""}
-      ${write ? `<details class="adv" ${d.servers.length ? "" : "open"}><summary>Add a server</summary>
+      ${write ? `<details class="adv" ${d.servers.length ? "" : "open"}><summary>Add a server or cluster</summary>
         <form id="srvForm" class="cform">
-          <input name="name" required maxlength="100" placeholder="Server name, e.g. lagos-web-1" aria-label="Server name">
+          <input name="name" required maxlength="100" placeholder="Name, e.g. lagos-web-1 or prod-cluster" aria-label="Name">
+          <select name="platform" aria-label="Kind"><option value="docker">A server with Docker</option><option value="kubernetes">A Kubernetes cluster</option></select>
           ${deptSelect(ctx)}
           <label class="agree"><input type="checkbox" name="authorized"><span>This server is ours (or I am allowed to review it), and I permit Lucent Shield to receive reports about its containers from the agent for as long as it runs. This permission is recorded.</span></label>
           <button class="btn small" type="submit">Add and show the commands</button><div class="err" id="srvErr" role="alert"></div>
@@ -262,9 +294,11 @@ window.LucentWorkspace = function (h) {
   function showAgentCommands(title, r) {
     const dr = h.drawer(`<h2>${esc(title)}</h2>
       <div class="pnl verdict">${ic("key", 18)}<div><b>Copy this now.</b> The token is shown only once. Anyone with it can send reports for this server, so treat it like a password.</div></div>
-      <h3 class="fh3">With Docker (recommended)</h3><pre class="cmd" id="cmdDocker">${esc(r.run.docker)}</pre><button class="ghost small" data-copy="cmdDocker" type="button">Copy</button>
+      ${r.platform === "kubernetes" ? `<h3 class="fh3">Inside the cluster (recommended)</h3><pre class="cmd" id="cmdK8s">${esc(r.run.kubernetes)}</pre><button class="ghost small" data-copy="cmdK8s" type="button">Copy</button>
+      <h3 class="fh3">Or from your computer, through kubectl proxy</h3><pre class="cmd" id="cmdProxy">${esc(r.run.proxy)}</pre><button class="ghost small" data-copy="cmdProxy" type="button">Copy</button>
+      <p class="faint small">The manifest creates a namespace, a role that can only get and list pods, services, namespaces, network policies and cluster role bindings (never secrets or config maps), and the agent as a small pod that runs as non-root with a read-only filesystem. Read it before applying it: <a href="/agent/kubernetes.yaml" target="_blank" rel="noopener">kubernetes.yaml</a>. The cluster appears here after its first report.</p>` : `<h3 class="fh3">With Docker (recommended)</h3><pre class="cmd" id="cmdDocker">${esc(r.run.docker)}</pre><button class="ghost small" data-copy="cmdDocker" type="button">Copy</button>
       <h3 class="fh3">Or with Node.js 18+ directly</h3><pre class="cmd" id="cmdNode">${esc(r.run.node)}</pre><button class="ghost small" data-copy="cmdNode" type="button">Copy</button>
-      <p class="faint small">The agent reads Docker through its socket, which is as powerful as administrator rights on the server, even read-only. To limit it, run a read-only Docker socket proxy that allows only listing containers, images, version and info, and set DOCKER_HOST=tcp://proxy:2375 for the agent. It reports every ${Math.round((r.intervalSec || 300) / 60)} minutes; the server appears here after its first report.</p>`);
+      <p class="faint small">The agent reads Docker through its socket, which is as powerful as administrator rights on the server, even read-only. To limit it, run a read-only Docker socket proxy that allows only listing containers, images, version and info, and set DOCKER_HOST=tcp://proxy:2375 for the agent. It reports every ${Math.round((r.intervalSec || 300) / 60)} minutes; the server appears here after its first report.</p>`}`);
     dr.querySelectorAll("[data-copy]").forEach((b) => { b.onclick = async () => { try { await navigator.clipboard.writeText(dr.querySelector("#" + b.dataset.copy).textContent); b.textContent = "Copied"; } catch { b.textContent = "Select and copy"; } }; });
   }
 
@@ -319,12 +353,37 @@ window.LucentWorkspace = function (h) {
       if (!ok) return;
       try { const r = await api(`/api/v1/cloud/${b.closest("tr").dataset.cid}/role`, { method: "POST", body: { roleArn: document.getElementById("swRole")?.value.trim() } }); alert(r.note); reload(); } catch (ex) { alert(ex.message); }
     }; });
+    el.querySelectorAll("form[data-cloud]").forEach((f) => { f.onsubmit = async (e) => {
+      e.preventDefault();
+      const provider = f.dataset.cloud, err = f.querySelector(".err"), btn = f.querySelector("button[type=submit]");
+      err.textContent = ""; btn.disabled = true; btn.textContent = "Checking the access…";
+      const body = { name: val(f, "name"), departmentId: val(f, "departmentId") || null, authorized: f.authorized.checked };
+      if (provider === "azure") Object.assign(body, { tenantId: val(f, "tenantId"), clientId: val(f, "clientId"), clientSecret: f.clientSecret.value.trim(), subscriptionId: val(f, "subscriptionId") });
+      else body.key = f.key.value.trim();
+      try {
+        const a = (await api(`/api/v1/cloud/${provider}`, { method: "POST", body })).asset;
+        if (f.clientSecret) f.clientSecret.value = ""; if (f.key) f.key.value = "";
+        btn.textContent = "Assessing…";
+        try { await api(`/api/assets/${a.id}/scan`, { method: "POST", body: { authorized: true } }); } catch (ex) { alert(ex.message); }
+        reload();
+      } catch (ex) {
+        err.textContent = ex.message + (ex.data?.subscriptions ? ` ${ex.data.subscriptions.map((s) => `${s.name}: ${s.id}`).join("; ")}` : "");
+        btn.disabled = false; btn.textContent = "Connect and assess";
+      }
+    }; });
+    el.querySelectorAll("[data-oreplace]").forEach((b) => { b.onclick = async () => {
+      const tr = b.closest("tr"), provider = tr.dataset.provider;
+      const ok = await confirmBox({ title: provider === "gcp" ? "Replace the key" : "Replace the secret", body: provider === "gcp" ? `<p>Paste a new JSON key for the same service account. Delete the old key in Google Cloud afterwards.</p><label class="lf">JSON key<textarea id="rpKey" rows="4" spellcheck="false"></textarea></label>` : `<p>Enter the app registration's details with a new client secret.</p><label class="lf">Directory (tenant) ID<input id="rpTenant" spellcheck="false"></label><label class="lf">Application (client) ID<input id="rpClient" spellcheck="false"></label><label class="lf">Client secret Value<input id="rpSecret" type="password" autocomplete="new-password"></label>`, go: "Replace" });
+      if (!ok) return;
+      const body = provider === "gcp" ? { key: document.getElementById("rpKey")?.value.trim() } : { tenantId: document.getElementById("rpTenant")?.value.trim(), clientId: document.getElementById("rpClient")?.value.trim(), clientSecret: document.getElementById("rpSecret")?.value.trim() };
+      try { await api(`/api/v1/cloud/${tr.dataset.cid}/credentials`, { method: "POST", body }); reload(); } catch (ex) { alert(ex.message); }
+    }; });
     const srv = el.querySelector("#srvForm");
     if (srv) srv.onsubmit = async (e) => {
       e.preventDefault();
       const err = el.querySelector("#srvErr"); err.textContent = "";
       try {
-        const r = await api("/api/v1/agents", { method: "POST", body: { name: val(srv, "name"), departmentId: val(srv, "departmentId") || null, authorized: srv.authorized.checked } });
+        const r = await api("/api/v1/agents", { method: "POST", body: { name: val(srv, "name"), platform: val(srv, "platform"), departmentId: val(srv, "departmentId") || null, authorized: srv.authorized.checked } });
         reload(); showAgentCommands(`Install the agent on ${r.asset.name}`, r);
       } catch (ex) { err.textContent = ex.message; if (ex.code === "plan_limit") h.openPlans(); }
     };

@@ -5,6 +5,8 @@ import { scanAws, AwsError, type AwsCredentials } from "../scanners/aws.ts";
 import { scanOptionsFor } from "./access.ts";
 import { getSecret } from "./secrets.ts";
 import { roleCredentials } from "./awsrole.ts";
+import { scanAzure, AzureError, type AzureCredentials } from "../scanners/azure.ts";
+import { scanGcp, GcpError, type GcpKey } from "../scanners/gcp.ts";
 import { store, type Asset } from "./store.ts";
 import type { ScanResult } from "../types.ts";
 
@@ -12,6 +14,19 @@ export async function assess(asset: Asset, userId?: string): Promise<ScanResult>
   if (asset.kind !== "cloud") return runScan(asset.kind, asset.target, scanOptionsFor(userId ?? asset.ownerId));
   const now = new Date().toISOString();
   const fail = (title: string, detail: string, remediation: string): ScanResult => ({ tool: "Lucent Shield", version: VERSION, target: asset.target, mode: "cloud", startedAt: now, finishedAt: now, filesScanned: 0, findings: [{ rule: "scan.failed", severity: "info", category: "cloud", title, detail, remediation }] });
+  if (asset.cloud?.provider === "azure" || asset.cloud?.provider === "gcp") {
+    const secret = getSecret<any>(asset.id);
+    if (!secret) return fail("No access stored for this account", "The credentials for this account were removed.", "Connect it again from Integrations.");
+    try {
+      const r = asset.cloud.provider === "azure" ? await scanAzure(secret as AzureCredentials, asset.cloud.accountId) : await scanGcp(secret as GcpKey);
+      if (r.target !== asset.target) return fail("The credentials now point somewhere else", `They answer for ${r.target}, not ${asset.target}.`, "Connect it again.");
+      const { inventory, ...result } = r;
+      return { ...result, version: VERSION };
+    } catch (e) {
+      if ((e instanceof AzureError || e instanceof GcpError) && /invalid_client|invalid_grant|unauthorized|AADSTS|BadKey|SignInFailed/i.test(`${e.code} ${e.message}`)) return fail(`${asset.cloud.provider === "azure" ? "Microsoft" : "Google"} refused the credentials`, e.message, "The secret or key may have expired or been deleted. Replace it from the Integrations page.");
+      return fail("The assessment could not finish", e instanceof Error ? e.message : String(e), "Assess again later.");
+    }
+  }
   let cred: AwsCredentials | null;
   if (asset.cloud?.method === "role" && asset.cloud.roleArn) {
     try { cred = await roleCredentials(store.org(asset.orgId!)!, asset.cloud.roleArn); }

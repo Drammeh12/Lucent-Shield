@@ -14,14 +14,25 @@
 //   DOCKER_HOST          optional: unix:///var/run/docker.sock (default), or
 //                        tcp://host:port for a read-only Docker socket proxy
 //   LUCENT_AGENT_ONCE=1  send one report and exit (for testing)
+//
+// In Kubernetes it reads the cluster instead (get and list on pods, services,
+// namespaces, network policies and cluster role bindings; never secrets or
+// config maps), with the pod's service account, or through `kubectl proxy`:
+//   KUBERNETES_API_URL   optional: e.g. http://127.0.0.1:8001 (kubectl proxy)
+//   LUCENT_CLUSTER_NAME  optional: the name shown in Lucent Shield
 import http from "node:http";
+import https from "node:https";
 import os from "node:os";
+import { readFileSync, existsSync } from "node:fs";
 
 const VERSION = "1.0.0";
 const URL_BASE = (process.env.LUCENT_URL || "").replace(/\/+$/, "");
 const TOKEN = process.env.LUCENT_AGENT_TOKEN || "";
 const DOCKER = process.env.DOCKER_HOST || "unix:///var/run/docker.sock";
 const ONCE = process.env.LUCENT_AGENT_ONCE === "1";
+const SA = "/var/run/secrets/kubernetes.io/serviceaccount";
+const KUBE_URL = process.env.KUBERNETES_API_URL || (process.env.KUBERNETES_SERVICE_HOST ? `https://${process.env.KUBERNETES_SERVICE_HOST}:${process.env.KUBERNETES_SERVICE_PORT || 443}` : "");
+const KUBE = !!KUBE_URL && process.env.LUCENT_AGENT_MODE !== "docker";
 
 if (!URL_BASE || !TOKEN) {
   console.error("lucent-agent: set LUCENT_URL and LUCENT_AGENT_TOKEN.");
@@ -51,7 +62,67 @@ function docker(path) {
   });
 }
 
+/** GET from the Kubernetes API with the pod's own token (or through kubectl proxy). Read-only. */
+function kube(path) {
+  return new Promise((resolve, reject) => {
+    const u = new URL(path, KUBE_URL);
+    const token = existsSync(`${SA}/token`) ? readFileSync(`${SA}/token`, "utf8").trim() : "";
+    const lib = u.protocol === "https:" ? https : http;
+    const req = lib.request(u, { method: "GET", timeout: 20000, headers: { accept: "application/json", ...(token ? { authorization: `Bearer ${token}` } : {}) }, ...(u.protocol === "https:" && existsSync(`${SA}/ca.crt`) ? { ca: readFileSync(`${SA}/ca.crt`) } : {}) }, (res) => {
+      let data = "";
+      res.setEncoding("utf8");
+      res.on("data", (c) => { data += c; if (data.length > 60e6) req.destroy(new Error("Kubernetes answer too large")); });
+      res.on("end", () => {
+        if (res.statusCode >= 300) return reject(new Error(`Kubernetes answered ${res.statusCode} for ${path}`));
+        try { resolve(JSON.parse(data)); } catch { reject(new Error(`Kubernetes sent something unreadable for ${path}`)); }
+      });
+    });
+    req.on("timeout", () => req.destroy(new Error("Kubernetes did not answer")));
+    req.on("error", reject);
+    req.end();
+  });
+}
+async function kubeList(path, max = 3000) {
+  const out = [];
+  let cont = "";
+  do {
+    const j = await kube(`${path}?limit=500${cont ? `&continue=${encodeURIComponent(cont)}` : ""}`);
+    out.push(...(j.items || []));
+    cont = j.metadata?.continue || "";
+  } while (cont && out.length < max);
+  return out;
+}
+const sc = (c) => c?.securityContext || {};
+async function collectKubernetes() {
+  const [version, pods, services, namespaces, policies, bindings] = await Promise.all([
+    kube("/version").catch(() => ({})), kubeList("/api/v1/pods"), kubeList("/api/v1/services"), kubeList("/api/v1/namespaces", 1000),
+    kubeList("/apis/networking.k8s.io/v1/networkpolicies").catch(() => []), kubeList("/apis/rbac.authorization.k8s.io/v1/clusterrolebindings").catch(() => []),
+  ]);
+  const owner = (p) => { const o = (p.metadata?.ownerReferences || [])[0]; if (!o) return p.metadata?.name; return o.kind === "ReplicaSet" ? `Deployment/${o.name.replace(/-[a-z0-9]{8,10}$/, "")}` : `${o.kind}/${o.name}`; };
+  return {
+    agentVersion: VERSION, platform: "kubernetes",
+    host: { hostname: process.env.LUCENT_CLUSTER_NAME || "cluster", os: "Kubernetes", kernel: "", docker: version.gitVersion || "", apiVersion: "", rootless: false, securityOptions: [], containersRunning: pods.length },
+    containers: [], images: 0,
+    kubernetes: {
+      version: version.gitVersion || "",
+      // Only these fields. Never env, envFrom, secrets, config maps or annotations.
+      pods: pods.map((p) => ({
+        namespace: p.metadata?.namespace, name: p.metadata?.name, owner: owner(p),
+        hostNetwork: !!p.spec?.hostNetwork, hostPID: !!p.spec?.hostPID, hostIPC: !!p.spec?.hostIPC,
+        runAsUser: sc(p.spec).runAsUser ?? null, runAsNonRoot: sc(p.spec).runAsNonRoot ?? null,
+        hostPaths: (p.spec?.volumes || []).filter((v) => v.hostPath).map((v) => v.hostPath.path),
+        containers: [...(p.spec?.initContainers || []), ...(p.spec?.containers || [])].map((c) => ({ name: c.name, image: c.image, privileged: !!sc(c).privileged, runAsUser: sc(c).runAsUser ?? null, runAsNonRoot: sc(c).runAsNonRoot ?? null, allowPrivilegeEscalation: sc(c).allowPrivilegeEscalation ?? null, capAdd: sc(c).capabilities?.add || [] })),
+      })),
+      services: services.map((s) => ({ namespace: s.metadata?.namespace, name: s.metadata?.name, type: s.spec?.type, ports: (s.spec?.ports || []).map((x) => ({ port: x.port, nodePort: x.nodePort || 0, targetPort: typeof x.targetPort === "number" ? x.targetPort : 0 })) })),
+      namespaces: namespaces.map((n) => n.metadata?.name),
+      networkPolicyNamespaces: [...new Set(policies.map((x) => x.metadata?.namespace))],
+      bindings: bindings.map((b) => ({ name: b.metadata?.name, role: b.roleRef?.name, subjects: (b.subjects || []).map((x) => ({ kind: x.kind, name: x.name, namespace: x.namespace || "" })) })),
+    },
+  };
+}
+
 async function collect() {
+  if (KUBE) return collectKubernetes();
   const [version, info, list, images] = await Promise.all([docker("/version"), docker("/info"), docker("/containers/json?all=1"), docker("/images/json")]);
   const created = new Map(images.map((i) => [i.Id, i.Created ? new Date(i.Created * 1000).toISOString() : null]));
   const me = os.hostname();
@@ -92,7 +163,7 @@ async function send(report) {
 async function once() {
   const report = await collect();
   const res = await send(report);
-  console.log(`lucent-agent: reported ${report.containers.length} containers and ${report.images} images.`);
+  console.log(report.kubernetes ? `lucent-agent: reported ${report.kubernetes.pods.length} pods in ${report.kubernetes.namespaces.length} namespaces.` : `lucent-agent: reported ${report.containers.length} containers and ${report.images} images.`);
   return res.intervalSec || 300;
 }
 

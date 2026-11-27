@@ -151,3 +151,72 @@ test("agent: add a server, the real agent reports, containers are checked, token
   await assert.rejects(agent(fresh));
   db.close();
 });
+
+test("kubernetes: the real agent reads a cluster through kubectl proxy; the checks find what matters", async () => {
+  const pod = (ns: string, name: string, spec: any, owner?: string) => ({ metadata: { namespace: ns, name, ownerReferences: owner ? [{ kind: "ReplicaSet", name: owner }] : undefined }, spec });
+  const pods = [
+    pod("shop", "api-7d9f8c6b5d-abcde", { containers: [{ name: "api", image: "acme/api:latest", env: [{ name: "DB_PASSWORD", value: "hunter2-cluster-secret" }], securityContext: { privileged: true } }], volumes: [{ name: "sock", hostPath: { path: "/var/run/docker.sock" } }] }, "api-7d9f8c6b5d"),
+    pod("shop", "api-7d9f8c6b5d-fghij", { containers: [{ name: "api", image: "acme/api:latest", securityContext: { privileged: true } }], volumes: [{ name: "sock", hostPath: { path: "/var/run/docker.sock" } }] }, "api-7d9f8c6b5d"),
+    pod("shop", "web-1", { hostNetwork: true, securityContext: { runAsNonRoot: true, runAsUser: 1000 }, containers: [{ name: "web", image: "acme/web@sha256:abc", securityContext: { allowPrivilegeEscalation: false, capabilities: { add: ["NET_ADMIN"] } } }] }),
+    pod("billing", "worker", { securityContext: { runAsNonRoot: true, runAsUser: 1000 }, containers: [{ name: "w", image: "acme/worker:1.4.2" }] }),
+    pod("kube-system", "kube-proxy-x", { hostNetwork: true, containers: [{ name: "kube-proxy", image: "k8s/kube-proxy:v1.30", securityContext: { privileged: true } }] }),
+  ];
+  const k8s = createServer((req, res) => {
+    const u = new URL(req.url ?? "/", "http://x");
+    const send = (b: unknown) => { res.writeHead(200, { "content-type": "application/json" }); res.end(JSON.stringify(b)); };
+    if (req.method !== "GET") { res.writeHead(405); return res.end("{}"); }
+    if (u.pathname === "/version") return send({ gitVersion: "v1.30.2" });
+    // Pods come in two pages, like the real API with ?limit and continue.
+    if (u.pathname === "/api/v1/pods") return u.searchParams.get("continue") ? send({ items: pods.slice(3), metadata: {} }) : send({ items: pods.slice(0, 3), metadata: { continue: "page2" } });
+    if (u.pathname === "/api/v1/services") return send({ items: [{ metadata: { namespace: "billing", name: "db" }, spec: { type: "LoadBalancer", ports: [{ port: 5432, targetPort: 5432, nodePort: 31432 }] } }, { metadata: { namespace: "shop", name: "web" }, spec: { type: "LoadBalancer", ports: [{ port: 443 }] } }] });
+    if (u.pathname === "/api/v1/namespaces") return send({ items: ["default", "shop", "billing", "kube-system"].map((name) => ({ metadata: { name } })) });
+    if (u.pathname === "/apis/networking.k8s.io/v1/networkpolicies") return send({ items: [{ metadata: { namespace: "billing", name: "default-deny" } }] });
+    if (u.pathname === "/apis/rbac.authorization.k8s.io/v1/clusterrolebindings") return send({ items: [
+      { metadata: { name: "ci-admin" }, roleRef: { name: "cluster-admin" }, subjects: [{ kind: "ServiceAccount", name: "deployer", namespace: "ci" }] },
+      { metadata: { name: "oops" }, roleRef: { name: "cluster-admin" }, subjects: [{ kind: "Group", name: "system:anonymous" }] },
+      { metadata: { name: "kube-system-ok" }, roleRef: { name: "cluster-admin" }, subjects: [{ kind: "ServiceAccount", name: "x", namespace: "kube-system" }] } ] });
+    res.writeHead(404); res.end("{}");
+  });
+  await new Promise<void>((r) => k8s.listen(0, "127.0.0.1", r));
+  try {
+    const me = (await call("/api/signup", "POST", { name: "Kemi", email: "kemi@example.com", password: "Kemi-Long-Password-1" })).cookie;
+    const made = (await call("/api/v1/agents", "POST", { name: "Lagos cluster", platform: "kubernetes", authorized: true }, me)).data;
+    assert.equal(made.platform, "kubernetes");
+    assert.match(made.run.kubernetes, /kubectl apply -f http:\/\/127\.0\.0\.1:\d+\/agent\/kubernetes\.yaml/);
+    assert.match(made.run.kubernetes, new RegExp(`--from-literal=token=${made.token}`));
+    const yaml = await (await fetch(base + "/agent/kubernetes.yaml")).text();
+    assert.match(yaml, /value: "http:\/\/127\.0\.0\.1:\d+"/);
+    assert.match(yaml, /readOnlyRootFilesystem: true/);
+    assert.match(yaml, /\n    \/\/ Lucent Shield agent:/, "the program is indented inside the config map");
+    assert.ok(!/resources: \["secrets"|configmaps/.test(yaml.split("kind: ConfigMap")[0]), "the role never reads secrets or config maps");
+
+    const out = await agent(made.token, { KUBERNETES_API_URL: `http://127.0.0.1:${(k8s.address() as any).port}`, LUCENT_CLUSTER_NAME: "lagos-prod" });
+    assert.match(out.stdout, /reported 5 pods in 4 namespaces/);
+    const a = (await call(`/api/assets/${made.asset.id}`, "GET", undefined, me)).data.asset;
+    assert.equal(a.host.platform, "kubernetes");
+    assert.equal(a.host.docker, "v1.30.2");
+    const r = a.findings.map((f: any) => `${f.rule}@${f.location}`);
+    const has = (x: string, loc = "") => r.some((y: string) => y.startsWith(x + "@") && y.includes(loc));
+    assert.ok(has("k8s.privileged", "lagos-prod/shop/Deployment/api/api"));
+    assert.equal(r.filter((x: string) => x.startsWith("k8s.privileged@")).length, 1, "two replicas, one finding; kube-system is not checked");
+    assert.ok(has("k8s.runtime-socket", "shop/Deployment/api"));
+    assert.ok(has("k8s.unpinned-image", "Deployment/api"));
+    assert.ok(has("k8s.runs-as-root", "Deployment/api"));
+    assert.ok(has("k8s.host-network", "shop/web-1"));
+    assert.ok(has("k8s.dangerous-capabilities", "web-1/web"));
+    assert.ok(!has("k8s.runs-as-root", "web-1") && !has("k8s.unpinned-image", "web-1"), "non-root and pinned by digest");
+    assert.ok(!has("k8s.runs-as-root", "billing"));
+    assert.ok(has("k8s.database-exposed", "billing/service/db"));
+    assert.ok(!has("k8s.database-exposed", "shop/service/web"));
+    assert.ok(has("k8s.cluster-admin-everyone", "clusterrolebinding/oops"));
+    assert.ok(has("k8s.service-account-cluster-admin", "clusterrolebinding/ci-admin"));
+    assert.ok(!has("k8s.service-account-cluster-admin", "kube-system-ok"));
+    assert.ok(has("k8s.no-network-policy", "lagos-prod/shop"));
+    assert.ok(!has("k8s.no-network-policy", "billing"));
+    assert.ok(!r.some((x: string) => x.includes("kube-system/")));
+    const db = new DatabaseSync(join(dataDir, "lucent.db"));
+    const dump = JSON.stringify(db.prepare("SELECT doc FROM assets").all()) + JSON.stringify(db.prepare("SELECT doc FROM findings").all());
+    assert.ok(!dump.includes("hunter2-cluster-secret") && !dump.includes("DB_PASSWORD"), "environment variables never leave the cluster");
+    db.close();
+  } finally { k8s.close(); }
+});

@@ -160,6 +160,16 @@ With a role, every assessment calls `sts:AssumeRole` with this organisation's ex
 
 Checks: root user MFA and access keys, password policy, console users without MFA, active keys older than 90 days, security groups open to the internet (all traffic, or SSH, RDP, database and other admin ports), default EBS encryption, public buckets (policy or ACL), buckets without Block Public Access, a logging multi-region CloudTrail trail. A check the key may not make is listed in `cloud.aws.not-permitted`, never counted as passed. Requests are signed with SigV4 (tested against AWS's published test suite).
 
+## Cloud accounts (Azure and Google Cloud)
+
+| Method and path | Permission | What it does |
+|---|---|---|
+| `POST /api/v1/cloud/azure` | assets.write | `{tenantId, clientId, clientSecret, subscriptionId?, name?, departmentId?, authorized: true}`. Signs in (client credentials, scope `https://management.azure.com/.default`) and lists the subscriptions it can see; with more than one and none chosen, answers 409 with `subscriptions` |
+| `POST /api/v1/cloud/gcp` | assets.write | `{key, name?, departmentId?, authorized: true}`: the whole service account JSON key. Signs a token request (RS256, scope `cloud-platform.read-only`) and checks it can see the project |
+| `POST /api/v1/cloud/:assetId/credentials` | assets.write | Azure: new `{tenantId, clientId, clientSecret}` that can see the same subscription. Google Cloud: a new `{key}` for the same project |
+
+Azure checks (Resource Manager, GET only): network security groups open to the internet (all ports, or admin and database ports), storage accounts allowing public blobs, plain HTTP or old TLS, SQL servers open to every address or to all of Azure, key vaults without purge protection, more than three subscription Owners, no Defender plan, the activity log not exported. Google Cloud checks: project roles granted to everyone, service accounts with Owner or Editor, personal email owners, Data Access logs off, firewall rules open to the internet, public buckets, buckets without public access prevention or with ACLs, user-managed keys older than 90 days, Cloud SQL open to every address or without SSL. Checks the access may not make are listed as not checked.
+
 ## Servers (Docker agent)
 
 | Method and path | Who | What it does |
@@ -168,6 +178,9 @@ Checks: root user MFA and access keys, password policy, console users without MF
 | `POST /api/v1/agents/:assetId/token` | assets.write | A new token; the old one stops working |
 | `POST /api/v1/agent/report` | the agent (`Authorization: Bearer lsa_…`) | The report. At most 6 a minute per server; refused when the organisation's plan has ended. Answers `{intervalSec}` |
 | `GET /agent/lucent-agent.mjs` | anyone | The agent program (Node.js 18+, no packages) |
+| `GET /agent/kubernetes.yaml` | anyone | The cluster manifest: a namespace, a read-only ClusterRole (get and list on pods, services, namespaces, network policies and cluster role bindings; never secrets or config maps), and the agent as a non-root pod with a read-only filesystem. `POST /api/v1/agents` takes `platform: "kubernetes"` and answers with the kubectl commands |
+
+In a cluster (or with `KUBERNETES_API_URL`, e.g. through `kubectl proxy`), the agent reports per pod only: namespace, name, owner, host network, PID and IPC, hostPath paths, run-as user and non-root, and per container its image, privileged, run-as settings, privilege escalation and added capabilities; services' type and ports; namespaces; which namespaces have network policies; cluster role bindings' role and subjects. Never environment variables, secrets, config maps or annotations. Pods in kube-system and the agent's namespace are not checked.
 
 The agent reads `/version`, `/info`, `/containers/json`, `/containers/{id}/json` and `/images/json` from the Docker Engine API and sends only: host name, OS, kernel, Docker version, security options; per container its name, image, state, privileged, user, network and PID mode, added capabilities, security options, mounts (source, destination, writable), published ports, restart count and image age; and the number of images. The server keeps only those fields, clipped, and runs the checks itself. A server whose agent has not reported for three intervals raises one alert until it reports again.
 

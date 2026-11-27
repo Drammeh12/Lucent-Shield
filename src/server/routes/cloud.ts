@@ -2,6 +2,8 @@
 import { store, type Asset } from "../store.ts";
 import { json, readBody, limiter } from "../http.ts";
 import { whoAmI, AwsError, type AwsCredentials } from "../../scanners/aws.ts";
+import { subscriptionsOf, AzureError, type AzureCredentials } from "../../scanners/azure.ts";
+import { parseKey, Gcp, GcpError, type GcpKey } from "../../scanners/gcp.ts";
 import { putSecret, dropSecret } from "../secrets.ts";
 import { ROLE_ARN, platformCredentials, platformAccount, externalIdFor, roleCredentials, setupFor } from "../awsrole.ts";
 import * as D from "../departments.ts";
@@ -53,6 +55,48 @@ async function tryRole(orgId: string, roleArn: string): Promise<{ accountId: str
   }
 }
 
+const GUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const TENANT = /^([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|[a-z0-9-]{1,63}(\.[a-z0-9-]{1,63})+)$/i;
+function azureCreds(body: any): AzureCredentials | string {
+  const tenantId = String(body.tenantId ?? "").trim(), clientId = String(body.clientId ?? "").trim(), clientSecret = String(body.clientSecret ?? "").trim();
+  if (!TENANT.test(tenantId)) return "The directory (tenant) ID is a code like 72f988bf-86f1-41af-91ab-2d7cd011db47.";
+  if (!GUID.test(clientId)) return "The application (client) ID is a code like 1b730954-1685-4b74-9bfd-dac224a7b894.";
+  if (clientSecret.length < 10 || clientSecret.length > 200) return "Paste the client secret's Value (not its ID).";
+  return { tenantId, clientId, clientSecret };
+}
+async function azureSubscriptions(cred: AzureCredentials): Promise<{ id: string; name: string }[] | string> {
+  try { return await subscriptionsOf(cred); }
+  catch (e) {
+    if (e instanceof AzureError && /invalid_client|unauthorized_client|invalid_request|AADSTS/i.test(`${e.code} ${e.message}`)) return "Microsoft did not accept these details. Check the tenant ID, the client ID and the secret's Value, and that the secret has not expired.";
+    return `Could not reach Azure: ${e instanceof Error ? e.message : String(e)}`;
+  }
+}
+async function gcpCheck(key: GcpKey): Promise<string | null> {
+  try { const g = new Gcp(key); await g.signIn(); await g.call("GET", `https://cloudresourcemanager.googleapis.com/v1/projects/${encodeURIComponent(key.project_id)}`); return null; }
+  catch (e) {
+    if (e instanceof GcpError && /invalid_grant|invalid_client|BadKey/.test(e.code)) return "Google did not accept this key. It may have been deleted or disabled.";
+    if (e instanceof GcpError && e.status === 403) return `The service account cannot see project ${key.project_id}. Give it the Viewer and Security Reviewer roles there.`;
+    return `Could not reach Google Cloud: ${e instanceof Error ? e.message : String(e)}`;
+  }
+}
+/** Adds a cloud account: the same rules for every provider. */
+function addCloud(ctx: Ctx, input: { provider: "azure" | "gcp"; target: string; id: string; name: string; hint: string; departmentId: string | null; secret: object; reference: string }) {
+  const { org, user } = ctx;
+  const asset = store.add({ orgId: org.id, ownerId: user.id, name: input.name, kind: "cloud", target: input.target, authorized: true });
+  store.updateAsset(asset.id, (a) => { a.verified = true; a.verifiedBy = `${input.provider}-key`; a.departmentId = input.departmentId; a.cloud = { provider: input.provider, method: "key", accountId: input.id, arn: input.hint, keyHint: input.hint, regions: [], connectedAt: new Date().toISOString() }; });
+  putSecret(asset.id, org.id, input.provider, input.secret);
+  store.logAuthorization({ orgId: org.id, assetId: asset.id, name: input.name, kind: "cloud", target: input.target, ip: ctx.ip, userId: user.id, email: user.email, reference: input.reference });
+  store.addEvent({ orgId: org.id, assetId: asset.id, assetName: input.name, type: "added", text: `Connected ${input.provider === "azure" ? "Azure subscription" : "Google Cloud project"} ${input.id}` });
+  audit(ctx, "cloud.connected", input.target, { asset: asset.id, provider: input.provider, identity: input.hint });
+  return store.get(asset.id)!;
+}
+function departmentOf(ctx: Ctx, body: any): string | null | { error: string } {
+  const departmentId = body.departmentId ? String(body.departmentId) : null;
+  if (departmentId && !D.get(ctx.org.id, departmentId)) return { error: "That department was not found." };
+  if (ctx.scope && !(departmentId && ctx.scope.departments.has(departmentId))) return { error: "Choose one of your departments for this account." };
+  return departmentId;
+}
+
 export async function cloudRoutes(ctx: Ctx): Promise<boolean> {
   const { req, res, path, method, org, user } = ctx;
   if (!path.startsWith("/api/v1/cloud")) return false;
@@ -64,6 +108,44 @@ export async function cloudRoutes(ctx: Ctx): Promise<boolean> {
     if (!acct) { json(res, 200, { available: false, reason: platformCredentials() ? "This installation's own AWS identity is not working right now." : "This installation has no AWS identity of its own yet, so only read-only keys can be used." }); return true; }
     const externalId = externalIdFor(store.org(org.id)!);
     json(res, 200, { available: true, lucentAccount: acct, externalId, roleName: "LucentShieldAudit", ...setupFor(acct, externalId) });
+    return true;
+  }
+
+  if (path === "/api/v1/cloud/azure" && method === "POST") {
+    if (!tries(org.id)) { json(res, 429, { error: "Too many attempts. Try again in a few minutes." }); return true; }
+    const body = await readBody(req);
+    if (body.authorized !== true) { json(res, 400, { error: "Confirm the subscription is yours, or that you are allowed to review it." }); return true; }
+    const cred = azureCreds(body);
+    if (typeof cred === "string") { json(res, 400, { error: cred }); return true; }
+    const dep = departmentOf(ctx, body);
+    if (dep && typeof dep === "object") { json(res, 400, dep); return true; }
+    const subs = await azureSubscriptions(cred);
+    if (typeof subs === "string") { json(res, 400, { error: subs }); return true; }
+    if (!subs.length) { json(res, 400, { error: "This app registration cannot see any subscription. Give it the Reader role on the subscription (Access control (IAM), Add role assignment)." }); return true; }
+    const wanted = String(body.subscriptionId ?? "").trim();
+    const sub = wanted ? subs.find((s) => s.id === wanted) : subs.length === 1 ? subs[0] : null;
+    if (!sub) { json(res, wanted ? 400 : 409, { error: wanted ? "This app registration cannot see that subscription." : "It can see more than one subscription. Choose which one to connect.", subscriptions: subs }); return true; }
+    const target = `azure:${sub.id}`;
+    if (store.list(org.id).some((a) => a.kind === "cloud" && a.target === target)) { json(res, 409, { error: `Subscription ${sub.name} is already connected.` }); return true; }
+    const a = addCloud(ctx, { provider: "azure", target, id: sub.id, name: String(body.name ?? "").trim().slice(0, 100) || `Azure ${sub.name}`, hint: `app ${cred.clientId.slice(0, 8)}…`, departmentId: dep as string | null, secret: cred, reference: "Read-only app registration given by the subscription's owner" });
+    json(res, 200, { asset: { ...a, findings: undefined } });
+    return true;
+  }
+
+  if (path === "/api/v1/cloud/gcp" && method === "POST") {
+    if (!tries(org.id)) { json(res, 429, { error: "Too many attempts. Try again in a few minutes." }); return true; }
+    const body = await readBody(req);
+    if (body.authorized !== true) { json(res, 400, { error: "Confirm the project is yours, or that you are allowed to review it." }); return true; }
+    const key = parseKey(body.key);
+    if (typeof key === "string") { json(res, 400, { error: key }); return true; }
+    const dep = departmentOf(ctx, body);
+    if (dep && typeof dep === "object") { json(res, 400, dep); return true; }
+    const bad = await gcpCheck(key);
+    if (bad) { json(res, 400, { error: bad }); return true; }
+    const target = `gcp:${key.project_id}`;
+    if (store.list(org.id).some((a) => a.kind === "cloud" && a.target === target)) { json(res, 409, { error: `Project ${key.project_id} is already connected.` }); return true; }
+    const a = addCloud(ctx, { provider: "gcp", target, id: key.project_id, name: String(body.name ?? "").trim().slice(0, 100) || `Google Cloud ${key.project_id}`, hint: key.client_email, departmentId: dep as string | null, secret: key, reference: "Read-only service account given by the project's owner" });
+    json(res, 200, { asset: { ...a, findings: undefined } });
     return true;
   }
 
@@ -139,6 +221,31 @@ export async function cloudRoutes(ctx: Ctx): Promise<boolean> {
     dropSecret(asset.id);
     audit(ctx, "cloud.moved-to-role", asset.target, { asset: asset.id, role: roleArn, keyDeleted: true });
     json(res, 200, { ok: true, note: "The stored key was deleted. Deactivate it in AWS too." });
+    return true;
+  }
+
+  if (m[2] === "/credentials" && method === "POST" && asset.cloud.provider !== "aws") {
+    if (!tries(org.id)) { json(res, 429, { error: "Too many attempts. Try again in a few minutes." }); return true; }
+    const body = await readBody(req);
+    if (asset.cloud.provider === "azure") {
+      const cred = azureCreds(body);
+      if (typeof cred === "string") { json(res, 400, { error: cred }); return true; }
+      const subs = await azureSubscriptions(cred);
+      if (typeof subs === "string") { json(res, 400, { error: subs }); return true; }
+      if (!subs.some((s) => s.id === asset.cloud!.accountId)) { json(res, 400, { error: "These details cannot see this subscription." }); return true; }
+      putSecret(asset.id, org.id, "azure", cred);
+      store.updateAsset(asset.id, (a) => { a.cloud!.keyHint = `app ${cred.clientId.slice(0, 8)}…`; });
+    } else {
+      const key = parseKey(body.key);
+      if (typeof key === "string") { json(res, 400, { error: key }); return true; }
+      if (key.project_id !== asset.cloud.accountId) { json(res, 400, { error: `This key is for project ${key.project_id}, not ${asset.cloud.accountId}.` }); return true; }
+      const bad = await gcpCheck(key);
+      if (bad) { json(res, 400, { error: bad }); return true; }
+      putSecret(asset.id, org.id, "gcp", key);
+      store.updateAsset(asset.id, (a) => { a.cloud!.keyHint = key.client_email; });
+    }
+    audit(ctx, "cloud.key-replaced", asset.target, { asset: asset.id, provider: asset.cloud.provider });
+    json(res, 200, { ok: true });
     return true;
   }
 

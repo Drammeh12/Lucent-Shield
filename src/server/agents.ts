@@ -11,6 +11,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import { db } from "./db.ts";
 import type { Finding, ScanResult } from "../types.ts";
+import { cleanKube, evaluateKube, type KubeReport } from "./kube.ts";
 
 export const AGENT_VERSION = "1.0.0";
 
@@ -44,6 +45,8 @@ export interface Container {
 }
 export interface Report {
   agentVersion: string;
+  platform: "docker" | "kubernetes";
+  kubernetes: KubeReport | null;
   host: { hostname: string; os: string; kernel: string; docker: string; apiVersion: string; rootless: boolean; securityOptions: string[]; containersRunning: number };
   containers: Container[];
   images: number;
@@ -56,8 +59,11 @@ const num = (v: unknown) => (Number.isFinite(Number(v)) ? Math.max(0, Math.min(1
 /** Keeps only known fields, clipped, whatever was sent. */
 export function clean(input: any): Report {
   const h = input?.host ?? {};
+  const kube = input?.platform === "kubernetes";
   return {
     agentVersion: str(input?.agentVersion, 20),
+    platform: kube ? "kubernetes" : "docker",
+    kubernetes: kube ? cleanKube(input?.kubernetes) : null,
     host: { hostname: str(h.hostname, 100), os: str(h.os, 120), kernel: str(h.kernel, 80), docker: str(h.docker, 40), apiVersion: str(h.apiVersion, 10), rootless: !!h.rootless, securityOptions: strs(h.securityOptions, 10, 120), containersRunning: num(h.containersRunning) },
     containers: (Array.isArray(input?.containers) ? input.containers.slice(0, 500) : []).map((c: any): Container => ({
       id: str(c?.id, 64).replace(/[^0-9a-f]/gi, ""), name: str(c?.name, 120), image: str(c?.image, 200), state: str(c?.state, 20), self: !!c?.self,
@@ -119,6 +125,12 @@ export function evaluate(r: Report, now = Date.now()): Finding[] {
 
 export function toResult(target: string, r: Report, version: string): ScanResult {
   const now = new Date().toISOString();
+  if (r.platform === "kubernetes" && r.kubernetes) {
+    const k = r.kubernetes, name = r.host.hostname || "cluster";
+    const findings = evaluateKube(name, k);
+    findings.push({ rule: "scan.coverage", severity: "info", category: "container", location: name, title: "What was checked", detail: `Kubernetes ${k.version || "(version unknown)"}: ${k.pods.length} pods in ${k.namespaces.length} namespaces, ${k.services.length} services and ${k.bindings.length} cluster role bindings, reported by agent ${r.agentVersion || "(unknown version)"}. Pods in kube-system and the agent's own namespace are not checked: system components often need these rights.`, remediation: "Nothing to do." });
+    return { tool: "Lucent Shield", version, target, mode: "host", startedAt: new Date().toISOString(), finishedAt: new Date().toISOString(), filesScanned: 0, findings };
+  }
   const findings = evaluate(r);
   findings.push({ rule: "scan.coverage", severity: "info", category: "container", location: r.host.hostname, title: "What was checked", detail: `Docker ${r.host.docker || "(version unknown)"} on ${r.host.os || "an unknown system"}: ${r.containers.length} containers (${r.containers.filter((c) => c.state === "running").length} running) and ${r.images} images, reported by agent ${r.agentVersion || "(unknown version)"}.`, remediation: "Nothing to do." });
   return { tool: "Lucent Shield", version, target, mode: "host", startedAt: now, finishedAt: now, filesScanned: 0, findings };

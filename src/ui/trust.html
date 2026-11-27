@@ -78,9 +78,9 @@
   <h2>Your data</h2>
   <ul>
     <li>Data is kept in a database on the server's own disk. Traffic between your browser and Lucent Shield is encrypted when the installation runs over HTTPS, as it does on Bash Cloud.</li>
-    <li>Encryption of the database file at rest depends on the disk it is hosted on; Lucent Shield does not add its own layer yet. The exception is cloud access keys: they are encrypted (AES-256-GCM) with a key kept apart from the database, and never shown again after you enter them.</li>
-    <li>Cloud accounts are reviewed with read-only calls only, and root user keys are refused.</li>
-    <li>The server agent sends only how Docker and its containers are set up: never environment variables, files, logs or the contents of anything. Its token is stored only as a hash.</li>
+    <li>Encryption of the database file at rest depends on the disk it is hosted on; Lucent Shield does not add its own layer yet. The exception is cloud credentials (AWS keys, Azure client secrets, Google Cloud key files): they are encrypted (AES-256-GCM) with a key kept apart from the database, and never shown again after you enter them.</li>
+    <li>Cloud accounts are reviewed with read-only calls only, and AWS root user keys are refused. AWS can be connected through a role, so no key is stored at all.</li>
+    <li>The agent sends only how Docker and its containers, or a Kubernetes cluster's workloads, are set up: never environment variables, secrets, files, logs or the contents of anything. In a cluster its role cannot read secrets or config maps. Its token is stored only as a hash.</li>
     <li>When a trial or plan ends, nothing is deleted: findings, reports and the ledger stay available, and downloads keep working.</li>
     <li>Deleting your account deletes your personal workspace and its assets and results. The authorization trail and the Trust Ledger keep their record of what happened, as the evidence that each assessment was permitted.</li>
     <li>Lucent Shield does not send your data to an outside AI service, and your data is never used to train any model.</li>

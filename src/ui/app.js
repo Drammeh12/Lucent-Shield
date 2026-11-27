@@ -17,7 +17,7 @@
     const res = await fetch(path, { method: opts.method || "GET", headers: opts.body ? { "content-type": "application/json" } : {}, body: opts.body ? JSON.stringify(opts.body) : undefined });
     let data = {}; try { data = await res.json(); } catch {}
     if (res.status === 403 && data.code === "2fa_required" && !String(path).startsWith("/api/account/2fa/")) { setTimeout(() => boot(), 0); }
-    if (!res.ok) { const e = new Error(data.error || `Error ${res.status}`); e.code = data.code; throw e; }
+    if (!res.ok) { const e = new Error(data.error || `Error ${res.status}`); e.code = data.code; e.data = data; throw e; }
     return data;
   }
 

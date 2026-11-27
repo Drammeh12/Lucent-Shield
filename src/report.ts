@@ -141,18 +141,18 @@ function methodology(kind: AssessmentKind): { name: string; text: string }[] {
     { name: "Rules of engagement", text: "Every request was a read-only GET. No fuzzing, brute force, exploitation or changes were made." },
   ];
   if (kind === "cloud") return [
-    { name: "Identity", text: "The root user's MFA and access keys, the password policy, IAM users who sign in without MFA, and access keys older than 90 days." },
-    { name: "Network", text: "Security groups in every enabled region that open all traffic, or remote-administration and database ports, to the whole internet." },
-    { name: "Storage", text: "Buckets made public by policy or access list, and buckets without Block Public Access." },
-    { name: "Logging and encryption", text: "A CloudTrail trail recording every region, and default encryption of new disks." },
+    { name: "Identity and access", text: "Who can do everything (root user, Owners, broad service accounts), people without MFA, old keys, and access granted to everyone." },
+    { name: "Network", text: "Firewall rules and security groups that open all traffic, or remote-administration and database ports, to the whole internet; databases reachable from any address." },
+    { name: "Storage", text: "Buckets and storage accounts that are public, or can be made public by one mistake, and storage that accepts unencrypted connections." },
+    { name: "Logging and protection", text: "Audit logs kept and recording everywhere, the provider's threat detection, key vault protection and default disk encryption, as each provider offers them." },
     { name: "Rules of engagement", text: "Only read-only API calls, made with the access the owner gave. Nothing was changed. Checks the access did not allow are listed, never counted as passed." },
   ];
   if (kind === "host") return [
-    { name: "Docker daemon", text: "Whether Docker runs with its system-call filter (seccomp)." },
+    { name: "Docker daemon or cluster", text: "Whether Docker runs with its system-call filter (seccomp); for Kubernetes, who is cluster-admin and which namespaces have no network policy." },
     { name: "Container isolation", text: "Privileged containers, the Docker socket mounted inside containers, the server's processes or network shared, powerful capabilities, disabled security profiles and writable system folders." },
     { name: "Exposure", text: "Database and Docker API ports published on every network interface." },
     { name: "Hygiene", text: "Containers running as root, images more than a year old and containers that keep restarting." },
-    { name: "Rules of engagement", text: "The agent on the server read Docker's own description of its containers and images. It sent no environment variables, files or logs, and changed nothing." },
+    { name: "Rules of engagement", text: "The agent read Docker's or Kubernetes' own description of its workloads with read-only access. It sent no environment variables, secrets, files or logs, and changed nothing." },
   ];
   if (kind === "artifact") return [
     { name: "Integrity", text: "A SHA-256 fingerprint of each file, so the evidence can be matched later." },

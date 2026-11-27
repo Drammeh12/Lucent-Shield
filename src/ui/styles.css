@@ -789,6 +789,7 @@ pre.cmd { background: #04070d; border: 1px solid var(--line); border-radius: 8px
 .ov-ni.warning { color: var(--amber); background: rgba(245,158,11,.14); }
 .ov-ni.critical { color: #ff6b6b; background: rgba(239,68,68,.16); }
 .ov-ni.unassessed { color: var(--muted); background: #14203a; }
+.g-tc { top: 4%; left: 34%; } .g-bc { bottom: 2%; left: 52%; }
 .g-tl { top: 6%; right: 6%; } .g-tr { top: 36%; left: 4%; } .g-ml { top: 40%; right: 4%; } .g-mr { bottom: 8%; left: 10%; } .g-bl { bottom: 6%; right: 8%; } .g-br { top: 64%; left: 38%; }
 .ov-empty { position: absolute; z-index: 2; left: 50%; top: 50%; transform: translate(-50%, -50%); display: grid; gap: 6px; text-align: center; padding: 18px 20px; border-radius: 14px; background: rgba(6,10,18,.78); border: 1px solid var(--line); max-width: 320px; }
 .ov-empty span { color: var(--muted); font-size: 13px; }
@@ -857,3 +858,4 @@ pre.cmd { background: #04070d; border: 1px solid var(--line); border-radius: 8px
   .ov-legend { position: static; margin-bottom: 8px; }
   .ov-search kbd { display: none; }
 }
+.cform textarea { grid-column: 1 / -1; background: var(--panel2); color: var(--text); border: 1px solid var(--line); border-radius: 8px; padding: 9px 10px; font: 12.5px var(--mono); resize: vertical; min-width: 0; }

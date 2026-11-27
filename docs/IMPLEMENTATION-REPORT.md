@@ -1,6 +1,13 @@
-# Implementation report: Lucent Shield 0.30 and Bash Cloud
+# Implementation report: Lucent Shield 0.31 and Bash Cloud
 
 Stage 1 of the Master Product Architecture directive: **foundation and the Bash Cloud link**, chosen by the founder from three options. Database: SQLite now, PostgreSQL-ready. Two-step login: stays compulsory for everyone.
+
+## Stage 11 (0.31): SDKs for Go and Java, and replacing the token key
+
+- **Go SDK** (`sdk/go/lucentshield.go`, Go 1.18+, standard library only) with `net/http` middleware that counts 401, 403 and 5xx answers, and a **Java SDK** (`sdk/java/LucentShield.java`, Java 11+, no libraries) with a `response(status, ip, path)` call for a servlet filter or interceptor. Both send the same summary as the Node.js and Python SDKs, and the "Connect your app" drawer now has a language picker.
+- **Replacing the token-signing key** (the key Azure and Google Cloud check Lucent Shield's tokens with). The platform admin does it from the Admin page. The new key is published at once and starts signing an hour later, because clouds may keep the key list for an hour; the old key stays published until the next replacement. If a key may have leaked, "at once" switches now and stops publishing the old key. Only the public half of an old key is kept. Each replacement is in the Trust Ledger. With `LUCENT_OIDC_KEY` set, the operator replaces it there and can publish the old one with `LUCENT_OIDC_PREVIOUS_KEY`.
+- Tests: **108 of 108**. The Go and Java SDKs are compiled and run against the server, and must fingerprint a user name exactly as the Node.js SDK does; names, query strings and stack-trace lines are checked not to arrive. Key replacement is checked step by step: both keys published, the old one signing during the hour, tokens from before and after both checking, and a leaked key's tokens failing after "at once".
+- Not yet run against real Azure or Google Cloud with a replaced key.
 
 ## Stage 10 (0.30): clouds without secrets, and app SDKs
 

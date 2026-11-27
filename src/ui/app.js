@@ -741,9 +741,11 @@
         const r = await api(`/api/v1/assets/${id}/app-key`, { method: "POST" });
         d.querySelector("#keyOut").innerHTML = `<div class="pnl verdict">${ic("key", 18)}<div><b>Copy this key now.</b> It is shown only once. Put it in your app's environment as LUCENT_APP_KEY.</div></div>
           <pre class="cmd" id="kKey">${esc(r.key)}</pre><button class="ghost small" data-copy="kKey" type="button">Copy</button>
-          <h3 class="fh3">Node.js</h3><pre class="cmd" id="kNode">${esc(r.node)}</pre><button class="ghost small" data-copy="kNode" type="button">Copy</button>
-          <h3 class="fh3">Python</h3><pre class="cmd" id="kPy">${esc(r.python)}</pre><button class="ghost small" data-copy="kPy" type="button">Copy</button>`;
+          <h3 class="fh3">Add it to your app</h3>
+          <div class="langs" role="tablist">${[["node", "Node.js"], ["python", "Python"], ["go", "Go"], ["java", "Java"]].map(([k, n], i) => `<button class="ghost small${i ? "" : " on"}" role="tab" aria-selected="${!i}" data-lang="${k}" type="button">${n}</button>`).join("")}</div>
+          <pre class="cmd" id="kCode">${esc(r.node)}</pre><button class="ghost small" data-copy="kCode" type="button">Copy</button>`;
         d.querySelector("#mkKey").remove();
+        d.querySelectorAll("[data-lang]").forEach((b) => { b.onclick = () => { d.querySelectorAll("[data-lang]").forEach((x) => { x.classList.toggle("on", x === b); x.setAttribute("aria-selected", String(x === b)); }); d.querySelector("#kCode").textContent = r[b.dataset.lang] || ""; }; });
         d.querySelectorAll("[data-copy]").forEach((b) => { b.onclick = async () => { try { await navigator.clipboard.writeText(d.querySelector("#" + b.dataset.copy).textContent); b.textContent = "Copied"; } catch { b.textContent = "Select and copy"; } }; });
       } catch (ex) { alert(ex.message); }
     };
@@ -945,6 +947,31 @@
     loadAdmin();
   }
 
+  // The key Azure and Google Cloud use to check Lucent Shield's tokens.
+  async function loadKeyBox(el) {
+    const box = el.querySelector("#keyBox");
+    if (!box) return;
+    let k;
+    try { k = await api("/api/admin/oidc"); } catch { return; }
+    if (!k.issuer) { box.innerHTML = ""; return; }
+    const when = (t) => t ? new Date(t).toLocaleString() : "";
+    box.innerHTML = `<div class="pnl adm-block"><div class="ph"><h3>${ic("key", 16)} Key for clouds without secrets</h3></div>
+      <p class="adm-note">Azure and Google Cloud check Lucent Shield's sign-in tokens against this key, published at ${esc(k.issuer)}/.well-known/jwks.json. Replace it every few months, or at once if you think it leaked.</p>
+      <div class="kv"><span class="k">Signing now</span><span class="mono">${esc(k.current.kid)}</span></div>
+      ${k.current.since ? `<div class="kv"><span class="k">Since</span><span>${when(k.current.since)}</span></div>` : ""}
+      ${k.next ? `<div class="kv"><span class="k">New key, published</span><span class="mono">${esc(k.next.kid)}</span></div><div class="kv"><span class="k">Starts signing</span><span>${when(k.next.activeAt)}</span></div>` : ""}
+      ${k.previous ? `<div class="kv"><span class="k">Old key, still published</span><span class="mono">${esc(k.previous.kid)}</span></div>` : ""}
+      ${k.source === "environment" ? `<p class="adm-note">This key is set in LUCENT_OIDC_KEY. To replace it, put the new key there and the old one in LUCENT_OIDC_PREVIOUS_KEY for an hour.</p>`
+        : `<div class="arow2">${k.next ? "" : `<button class="btn small" data-rot="later" type="button">Replace the key</button>`}<button class="ghost small" data-rot="now" type="button">Replace at once (key leaked)</button></div>
+      <p class="adm-note">Replacing publishes the new key first and starts using it an hour later, so no cloud check fails. At once switches now and stops publishing the old key; cloud checks may fail for up to an hour until each cloud fetches the new key.</p>`}
+    </div>`;
+    box.querySelectorAll("[data-rot]").forEach((b) => { b.onclick = async () => {
+      const now = b.dataset.rot === "now";
+      if (!confirm(now ? "Replace the key at once? Cloud checks may fail for up to an hour." : "Publish a new key now and start using it in an hour?")) return;
+      try { await api("/api/admin/oidc/rotate", { method: "POST", body: { atOnce: now } }); loadKeyBox(el); } catch (ex) { alert(ex.message); }
+    }; });
+  }
+
   async function loadAdmin() {
     const el = document.getElementById("view");
     let d;
@@ -1035,6 +1062,7 @@
           <div class="kv"><span class="k">Sovereign mode (no outside calls)</span><span class="tag ${st.sovereign ? "secure" : "new"}">${st.sovereign ? "On" : "Off"}</span></div>
         </div>
       </div>
+      <div id="keyBox"></div>
       <div class="pnl adm-block"><div class="ph"><h3>${ic("globe", 16)} Where this installation connects</h3></div>
         <div class="adm-table"><table><thead><tr><th>What</th><th>Destination</th><th>Why</th><th>State</th></tr></thead><tbody>
         ${sys.outbound.map((o) => `<tr><td><b>${esc(o.name)}</b></td><td>${esc(o.destination)}${o.state === "on" && o.outside ? ` <span class="tag at_risk">Outside service</span>` : ""}</td><td>${esc(o.purpose)}</td><td><span class="tag ${o.state === "on" ? "secure" : "new"}">${o.state === "on" ? "On" : "Off"}</span></td></tr>`).join("")}
@@ -1050,6 +1078,7 @@
       loadAdmin();
     }; });
     el.querySelectorAll("[data-vr]").forEach((b) => { b.onclick = () => reviewOwnership(b.closest(".vr").dataset.id, b.dataset.vr === "approve"); });
+    loadKeyBox(el);
   }
 
   // ---------- data ----------

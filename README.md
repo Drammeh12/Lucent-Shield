@@ -29,7 +29,7 @@ Lucent Shield watches the code and websites you own, tells you in plain words wh
 
 **Cloud accounts, servers and clusters.** Connect AWS, Microsoft Azure or Google Cloud with read-only access, without giving Lucent Shield any secret (an AWS role, or Azure and Google trusting Lucent Shield's own short-lived tokens), or with a read-only key if you prefer, and Lucent Shield reviews their security settings: who has full control, people without MFA, old keys, ports and databases open to the internet, public storage, audit logging. Add a server or a Kubernetes cluster, run the small agent, and every container or workload is checked for risky settings. Both feed the same findings, incidents and compliance pages.
 
-**App SDKs.** Small libraries for Node.js and Python let your own application tell Detective about failed sign-ins, refused requests and errors, so it can spot password guessing, account takeovers, probing and error spikes after a deployment. User names are hashed before they leave your server.
+**App SDKs.** Small libraries for Node.js, Python, Go and Java let your own application tell Detective about failed sign-ins, refused requests and errors, so it can spot password guessing, account takeovers, probing and error spikes after a deployment. User names are hashed before they leave your server.
 
 **Departments.** Divide an organisation into departments with their own leads. Leads add people, invite new ones and move assets in their departments without being admins, and anyone limited to their departments sees only those assets.
 
@@ -132,7 +132,7 @@ Settings you pass through the environment:
 - `LUCENT_OSV_URL`: an internal mirror of the OSV advisory database, used instead of api.osv.dev.
 - `LUCENT_SECRETS_KEY`: a long random secret that encrypts cloud access keys. If unset, a key file is created in the data directory; setting it as a secret variable, apart from the database, is stronger.
 - `LUCENT_AWS_ACCESS_KEY_ID`, `LUCENT_AWS_SECRET_ACCESS_KEY`: this installation's own AWS identity, used only to step into the read-only roles customers create (`sts:AssumeRole`). Give it no other permission. Without it, customers connect AWS with a read-only key instead. `LUCENT_AWS_ACCOUNT_ID` is optional (otherwise it is looked up).
-- `LUCENT_PUBLIC_URL`: Lucent Shield's public address. When it is HTTPS, Lucent Shield also acts as an OpenID Connect issuer (`/.well-known/openid-configuration`), so Azure and Google Cloud can trust it without a stored secret. `LUCENT_OIDC_KEY` (a PEM private key) is optional; otherwise one is created in the data directory.
+- `LUCENT_PUBLIC_URL`: Lucent Shield's public address. When it is HTTPS, Lucent Shield also acts as an OpenID Connect issuer (`/.well-known/openid-configuration`), so Azure and Google Cloud can trust it without a stored secret. `LUCENT_OIDC_KEY` (a PEM private key) is optional; otherwise one is created in the data directory, and the platform admin can replace it from the Admin page (the new key is published an hour before it starts signing). With `LUCENT_OIDC_KEY` set, replace it there and put the old one in `LUCENT_OIDC_PREVIOUS_KEY` for an hour.
   It is also used in the agent and SDK install commands.
 - `LUCENT_ALLOW_INTERNAL=1`: allow assessing sites and repositories on private networks (for an installation inside your own network). Cloud metadata addresses stay blocked.
 

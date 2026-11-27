@@ -6,6 +6,7 @@ import { json, readBody } from "../http.ts";
 import { entitlement, quote, editionInfo, editions } from "../plans.ts";
 import { activeSessions } from "../sessions.ts";
 import { verify } from "../ledger.ts";
+import { keyStatus, rotate } from "../oidc.ts";
 import { connectionStatus } from "../bashcloud.ts";
 import { jsonBackups } from "../db.ts";
 import { VERSION } from "../../engine.ts";
@@ -84,6 +85,19 @@ export async function adminRoutes(ctx: Ctx): Promise<boolean> {
   const { req, res, path, method, user, admin } = ctx;
   if (!path.startsWith("/api/admin/")) return false;
   if (!admin) { json(res, 403, { error: "Admins only." }); return true; }
+
+  // The key clouds use to check Lucent Shield's tokens: see it, and replace it.
+  if (path === "/api/admin/oidc" && method === "GET") { json(res, 200, keyStatus()); return true; }
+  if (path === "/api/admin/oidc/rotate" && method === "POST") {
+    const body = await readBody(req);
+    const atOnce = body.atOnce === true;
+    let status;
+    try { status = rotate(atOnce); } catch (e: any) { json(res, e.status ?? 500, { error: e.message }); return true; }
+    const detail = { atOnce, current: status.current.kid, next: status.next?.kid ?? null, activeAt: status.next?.activeAt ?? null };
+    audit(ctx, "oidc.key-rotated", status.issuer ?? "signing key", detail, null);
+    json(res, 200, status);
+    return true;
+  }
 
   // Ownership reviewed by a person: approve or decline a request.
   const vr = path.match(/^\/api\/admin\/verify\/([0-9a-f-]{36})$/);

@@ -16,6 +16,8 @@ import { audit, need, sees, type Ctx } from "./ctx.ts";
 const FILES: Record<string, [string, string]> = {
   "/sdk/lucent-shield.mjs": [fileURLToPath(new URL("../../../sdk/node/lucent-shield.mjs", import.meta.url)), "text/javascript; charset=utf-8"],
   "/sdk/lucent_shield.py": [fileURLToPath(new URL("../../../sdk/python/lucent_shield.py", import.meta.url)), "text/x-python; charset=utf-8"],
+  "/sdk/lucentshield.go": [fileURLToPath(new URL("../../../sdk/go/lucentshield.go", import.meta.url)), "text/plain; charset=utf-8"],
+  "/sdk/LucentShield.java": [fileURLToPath(new URL("../../../sdk/java/LucentShield.java", import.meta.url)), "text/plain; charset=utf-8"],
 };
 const hash = (k: string) => createHash("sha256").update(k).digest("hex");
 const perApp = limiter(12, 60_000);
@@ -67,7 +69,9 @@ export async function sdkRoutes(ctx: Ctx): Promise<boolean> {
     const base = publicUrl(req);
     json(res, 200, { key, url: base, note: "Shown once. Any earlier key for this app stopped working.",
       node: `curl -fsSL ${base}/sdk/lucent-shield.mjs -o lucent-shield.mjs\n\n// in your app\nimport { LucentShield } from "./lucent-shield.mjs";\nconst shield = new LucentShield({ url: "${base}", key: process.env.LUCENT_APP_KEY });\napp.use(shield.express());            // counts 401, 403 and 5xx answers\nshield.loginFailed({ user, ip });      // in your sign-in route\nshield.loginSucceeded({ user, ip });`,
-      python: `curl -fsSL ${base}/sdk/lucent_shield.py -o lucent_shield.py\n\n# in your app\nfrom lucent_shield import LucentShield\nshield = LucentShield(url="${base}", key=os.environ["LUCENT_APP_KEY"])\nshield.login_failed(user=user, ip=ip)   # in your sign-in view\nshield.access_denied(ip=ip, path=path)\nshield.error(exc, path=path)` });
+      python: `curl -fsSL ${base}/sdk/lucent_shield.py -o lucent_shield.py\n\n# in your app\nfrom lucent_shield import LucentShield\nshield = LucentShield(url="${base}", key=os.environ["LUCENT_APP_KEY"])\nshield.login_failed(user=user, ip=ip)   # in your sign-in view\nshield.access_denied(ip=ip, path=path)\nshield.error(exc, path=path)`,
+      go: `mkdir -p lucentshield && curl -fsSL ${base}/sdk/lucentshield.go -o lucentshield/lucentshield.go\n\n// in your app (import "yourmodule/lucentshield")\nshield := lucentshield.New("${base}", os.Getenv("LUCENT_APP_KEY"))\ndefer shield.Close()\nhttp.ListenAndServe(":8080", shield.Middleware(mux)) // counts 401, 403 and 5xx answers\nshield.LoginFailed(user, ip)                          // in your sign-in handler\nshield.Error(err, r.URL.Path)`,
+      java: `curl -fsSL ${base}/sdk/LucentShield.java -o src/main/java/LucentShield.java\n\n// in your app (add your package line to the file)\nLucentShield shield = new LucentShield("${base}", System.getenv("LUCENT_APP_KEY"));\nshield.loginFailed(user, ip);        // in your sign-in handler\nshield.response(status, ip, path);   // from a filter: counts 401, 403 and 5xx\nshield.error(exception, path);` });
     return true;
   }
   if (method === "DELETE") {

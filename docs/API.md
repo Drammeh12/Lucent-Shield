@@ -186,7 +186,7 @@ When `LUCENT_PUBLIC_URL` is HTTPS, Lucent Shield publishes `/.well-known/openid-
 |---|---|---|
 | `POST /api/v1/assets/:id/app-key` | assets.write | A key for a website or repository's app (`lsk_…`), shown once, stored as a hash; replaces any earlier key. `GET` says whether one exists and when it was last used; `DELETE` removes it |
 | `POST /api/v1/sdk/events` | the SDK (`Authorization: Bearer lsk_…`) | A summary: counts of failed and successful sign-ins, refused requests and errors, the busiest addresses (with hashed account counts), up to 5 error kinds and 10 samples (path without query). At most 12 a minute per app |
-| `GET /sdk/lucent-shield.mjs`, `GET /sdk/lucent_shield.py` | anyone | The SDKs (Node.js 18+, Python 3.8+), one file each, no packages |
+| `GET /sdk/lucent-shield.mjs`, `GET /sdk/lucent_shield.py`, `GET /sdk/lucentshield.go`, `GET /sdk/LucentShield.java` | anyone | The SDKs (Node.js 18+, Python 3.8+, Go 1.18+, Java 11+), one file each, no packages |
 
 Detective opens an incident for 20 or more failed sign-ins, or 10 from one address, or one address trying 5 or more accounts (high when a sign-in then succeeds from it); for 30 refused requests, or 15 from one address; for 25 or more errors (high from 100, linked to a deployment in the 2 hours before).
 
@@ -221,4 +221,4 @@ Sign-on messages live at most 5 minutes, events 10; each `jti` is accepted once.
 
 ## Platform admin
 
-`GET /api/admin/overview`, `POST /api/admin/plan` (`{orgId, plan, cycle, periods}`; the server works out the price), `POST /api/admin/verify/:assetId` (`{approve, reason}`), `GET /api/admin/audit.json`.
+`GET /api/admin/overview`, `POST /api/admin/plan` (`{orgId, plan, cycle, periods}`; the server works out the price), `POST /api/admin/verify/:assetId` (`{approve, reason}`), `GET /api/admin/audit.json`, `GET /api/admin/oidc` (which token keys are published), `POST /api/admin/oidc/rotate` (`{atOnce}`: replace the key; normally it starts signing an hour later).

@@ -79,7 +79,7 @@ const CATALOG = [
   { key: "website", name: "Any website", state: "available", how: "Add the address and prove you own it (DNS record, a file, or a review by our team), then scan and monitor it." },
 
   { key: "sdk", name: "SDKs for Node.js and Python", state: "available", how: "Your app tells Detective about failed sign-ins, refused requests and errors. Make a key from the app's card on the Assets page." },
-  { key: "sdk-more", name: "SDKs for Go and Java", state: "planned", how: "The same, for Go and Java applications. Not built yet." },
+  { key: "sdk-more", name: "SDKs for Go and Java", state: "available", how: "The same summaries from Go (net/http middleware) and Java 11 or newer. One file each, no libraries." },
 ];
 
 export async function integrationRoutes(ctx: Ctx): Promise<boolean> {

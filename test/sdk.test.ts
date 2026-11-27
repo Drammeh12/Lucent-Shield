@@ -1,10 +1,10 @@
-// The application SDKs: the real Node.js and Python SDKs send summaries;
+// The application SDKs: the real Node.js, Python, Go and Java SDKs send summaries;
 // Detective opens incidents for password guessing (and a takeover), probing and
 // error spikes; nothing identifying beyond addresses leaves the app.
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { spawn, execFileSync, type ChildProcess } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync, mkdirSync, copyFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -28,7 +28,7 @@ async function call(path: string, method = "GET", body?: unknown, cookie = "") {
   return { status: r.status, data, raw, cookie: (r.headers.get("set-cookie") ?? "").split(";")[0] };
 }
 
-test("SDKs: keys, the Node.js and Python SDKs, and Detective's rules for apps", async () => {
+test("SDKs: keys, the Node.js, Python, Go and Java SDKs, and Detective's rules for apps", async () => {
   const me = (await call("/api/signup", "POST", { name: "Ada", email: "ada@example.com", password: "Ada-Long-Password-1" })).cookie;
   const app = (await call("/api/assets", "POST", { name: "shop-api", kind: "repo", target: "https://github.com/kola/shop-api", authorized: true }, me)).data.asset;
   const k = (await call(`/api/v1/assets/${app.id}/app-key`, "POST", {}, me)).data;
@@ -79,6 +79,86 @@ test("SDKs: keys, the Node.js and Python SDKs, and Detective's rules for apps", 
     assert.match(out, /'ok': True/);
     const db2 = JSON.stringify(db.prepare("SELECT doc FROM signals WHERE type = 'sdk.events'").all());
     assert.ok(db2.includes("197.210.1.1") && db2.includes("python/1.0.0") && !db2.includes("buyer1"));
+  }
+
+  // Go, if this machine has it: the summary, the net/http middleware, and the same user fingerprint as Node.js.
+  const hasTool = (cmd: string, args: string[]) => { try { execFileSync(cmd, args, { stdio: "ignore" }); return true; } catch { return false; } };
+  assert.match(k.go, /lucentshield\.New/);
+  assert.match(k.java, /new LucentShield/);
+  assert.match(await (await fetch(`${base}/sdk/lucentshield.go`)).text(), /standard library only/);
+  assert.match(await (await fetch(`${base}/sdk/LucentShield.java`)).text(), /no libraries/);
+  const nodeHash = shield.hashUser("Buyer1@Example.com");
+  if (hasTool("go", ["version"])) {
+    const dir = join(dataDir, "goapp");
+    mkdirSync(join(dir, "lucentshield"), { recursive: true });
+    copyFileSync(join(ROOT, "sdk/go/lucentshield.go"), join(dir, "lucentshield/lucentshield.go"));
+    writeFileSync(join(dir, "go.mod"), "module app\n\ngo 1.18\n");
+    writeFileSync(join(dir, "main.go"), `package main
+
+import (
+	"errors"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"app/lucentshield"
+)
+
+func main() {
+	s := lucentshield.NewWithInterval(${JSON.stringify(base)}, ${JSON.stringify(k.key)}, 3600e9)
+	fmt.Println("hash", s.HashUser("Buyer1@Example.com"))
+	for i := 0; i < 25; i++ {
+		s.LoginFailed(fmt.Sprintf("gopher%d", i%4), "105.112.7.7")
+	}
+	h := s.Middleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(403) }))
+	for i := 0; i < 3; i++ {
+		req := httptest.NewRequest("GET", "/admin?secret=gosecret", nil)
+		req.RemoteAddr = "105.112.8.8:5555"
+		h.ServeHTTP(httptest.NewRecorder(), req)
+	}
+	s.Error(errors.New("db down\\n at main.go"), "/pay?card=1")
+	out, err := s.Flush()
+	fmt.Println("ok", out["ok"], err)
+	out, err = s.Flush()
+	fmt.Println("again", out == nil, err)
+	s.Close()
+}
+`);
+    const out = execFileSync("go", ["run", "."], { cwd: dir, encoding: "utf8", env: { ...process.env, GOFLAGS: "-mod=mod", GOTOOLCHAIN: "local" } });
+    assert.match(out, /ok true <nil>/, out);
+    assert.match(out, /again true <nil>/, out);
+    assert.ok(out.includes(`hash ${nodeHash}`), out);
+    const db3 = JSON.stringify(db.prepare("SELECT doc FROM signals WHERE type = 'sdk.events'").all());
+    assert.ok(db3.includes("go/1.0.0") && db3.includes("105.112.7.7") && db3.includes("105.112.8.8") && db3.includes("db down"));
+    for (const leak of ["gopher1", "gosecret", "main.go", "card=1"]) assert.ok(!db3.includes(leak), leak);
+  }
+
+  // Java, if this machine has it.
+  if (hasTool("javac", ["-version"])) {
+    const dir = join(dataDir, "javaapp");
+    mkdirSync(dir, { recursive: true });
+    copyFileSync(join(ROOT, "sdk/java/LucentShield.java"), join(dir, "LucentShield.java"));
+    writeFileSync(join(dir, "App.java"), `public class App {
+  public static void main(String[] a) {
+    LucentShield s = new LucentShield(${JSON.stringify(base)}, ${JSON.stringify(k.key)}, 3600);
+    System.out.println("hash " + s.hashUser("Buyer1@Example.com"));
+    for (int i = 0; i < 25; i++) s.loginFailed("duke" + (i % 5), "154.113.2.2");
+    s.response(401, "154.113.3.3", "/admin?t=javasecret");
+    s.response(503, "154.113.3.3", "/pay");
+    s.error(new IllegalStateException("cart \\"empty\\"\\n at App.java:9"), "/cart?id=2");
+    System.out.println("sent " + s.flush());
+    System.out.println("again " + s.flush());
+    s.close();
+  }
+}
+`);
+    execFileSync("javac", ["-d", dir, join(dir, "LucentShield.java"), join(dir, "App.java")], { stdio: "ignore" });
+    const out = execFileSync("java", ["-cp", dir, "App"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
+    assert.match(out, /sent \{"ok":true/, out);
+    assert.match(out, /again null/, out);
+    assert.ok(out.includes(`hash ${nodeHash}`), out);
+    const db4 = JSON.stringify(db.prepare("SELECT doc FROM signals WHERE type = 'sdk.events'").all());
+    assert.ok(db4.includes("java/1.0.0") && db4.includes("154.113.2.2") && db4.includes("IllegalStateException") && db4.includes("HTTP 503"));
+    for (const leak of ["duke1", "javasecret", "App.java", "id=2"]) assert.ok(!db4.includes(leak), leak);
   }
 
   // A wrong key is refused; a new key replaces the old one; deleting the app stops it.

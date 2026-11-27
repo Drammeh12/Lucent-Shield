@@ -203,6 +203,14 @@ const MIGRATIONS: string[] = [
      created_at TEXT NOT NULL, last_used_at TEXT
    );
    CREATE INDEX agent_tokens_asset ON agent_tokens(asset_id);`,
+
+  // 10: keys for the application SDKs (hashed), one per app.
+  `CREATE TABLE app_keys (
+     key_hash TEXT PRIMARY KEY,
+     asset_id TEXT NOT NULL UNIQUE REFERENCES assets(id) ON DELETE CASCADE,
+     org_id TEXT NOT NULL REFERENCES orgs(id) ON DELETE CASCADE,
+     created_at TEXT NOT NULL, last_used_at TEXT
+   );`,
 ];
 
 function migrate(): void {

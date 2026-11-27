@@ -17,7 +17,7 @@ import { countBySeverity, type Finding, type ScanResult } from "./types.ts";
 import { isBlockedHost } from "./scanners/web.ts";
 const pexec = promisify(execFile);
 
-export const VERSION = "0.29.0";
+export const VERSION = "0.30.0";
 
 export type AssetKind = "repo" | "web" | "artifact" | "cloud" | "host";
 export type Shield = "secure" | "at_risk" | "exposed" | "scanning" | "new";

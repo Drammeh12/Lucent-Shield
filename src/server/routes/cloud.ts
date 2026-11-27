@@ -3,7 +3,8 @@ import { store, type Asset } from "../store.ts";
 import { json, readBody, limiter } from "../http.ts";
 import { whoAmI, AwsError, type AwsCredentials } from "../../scanners/aws.ts";
 import { subscriptionsOf, AzureError, type AzureCredentials } from "../../scanners/azure.ts";
-import { parseKey, Gcp, GcpError, type GcpKey } from "../../scanners/gcp.ts";
+import { parseKey, Gcp, GcpError, PROVIDER, type GcpKey, type GcpAuth } from "../../scanners/gcp.ts";
+import { issuer, subjectFor, sign } from "../oidc.ts";
 import { putSecret, dropSecret } from "../secrets.ts";
 import { ROLE_ARN, platformCredentials, platformAccount, externalIdFor, roleCredentials, setupFor } from "../awsrole.ts";
 import * as D from "../departments.ts";
@@ -71,20 +72,26 @@ async function azureSubscriptions(cred: AzureCredentials): Promise<{ id: string;
     return `Could not reach Azure: ${e instanceof Error ? e.message : String(e)}`;
   }
 }
-async function gcpCheck(key: GcpKey): Promise<string | null> {
+async function gcpCheck(key: GcpAuth): Promise<string | null> {
   try { const g = new Gcp(key); await g.signIn(); await g.call("GET", `https://cloudresourcemanager.googleapis.com/v1/projects/${encodeURIComponent(key.project_id)}`); return null; }
   catch (e) {
+    if ("federated" in key && e instanceof GcpError && e.status && e.status < 500) return `Google did not accept Lucent Shield's token: ${e.message} Check the pool's provider trusts ${issuer()} and that subject ${"federated" in key ? "lucent:org:…" : ""} may use the service account (Workload Identity User).`;
     if (e instanceof GcpError && /invalid_grant|invalid_client|BadKey/.test(e.code)) return "Google did not accept this key. It may have been deleted or disabled.";
     if (e instanceof GcpError && e.status === 403) return `The service account cannot see project ${key.project_id}. Give it the Viewer and Security Reviewer roles there.`;
     return `Could not reach Google Cloud: ${e instanceof Error ? e.message : String(e)}`;
   }
 }
+export const AZURE_AUDIENCE = "api://AzureADTokenExchange";
+/** Credentials without a secret: a fresh token signed by Lucent Shield each time. */
+export const azureFederated = (orgId: string, tenantId: string, clientId: string): AzureCredentials => ({ tenantId, clientId, assertion: () => sign(orgId, AZURE_AUDIENCE) });
+export const gcpFederated = (orgId: string, projectId: string, provider: string, serviceAccount: string): GcpAuth => ({ federated: true, project_id: projectId, provider, serviceAccount, assertion: (aud) => sign(orgId, aud) });
+
 /** Adds a cloud account: the same rules for every provider. */
-function addCloud(ctx: Ctx, input: { provider: "azure" | "gcp"; target: string; id: string; name: string; hint: string; departmentId: string | null; secret: object; reference: string }) {
+function addCloud(ctx: Ctx, input: { provider: "azure" | "gcp"; target: string; id: string; name: string; hint: string; departmentId: string | null; secret: object | null; reference: string; fed?: NonNullable<Asset["cloud"]>["fed"] }) {
   const { org, user } = ctx;
   const asset = store.add({ orgId: org.id, ownerId: user.id, name: input.name, kind: "cloud", target: input.target, authorized: true });
-  store.updateAsset(asset.id, (a) => { a.verified = true; a.verifiedBy = `${input.provider}-key`; a.departmentId = input.departmentId; a.cloud = { provider: input.provider, method: "key", accountId: input.id, arn: input.hint, keyHint: input.hint, regions: [], connectedAt: new Date().toISOString() }; });
-  putSecret(asset.id, org.id, input.provider, input.secret);
+  store.updateAsset(asset.id, (a) => { a.verified = true; a.verifiedBy = `${input.provider}-${input.secret ? "key" : "federated"}`; a.departmentId = input.departmentId; a.cloud = { provider: input.provider, method: input.secret ? "key" : "federated", fed: input.fed, accountId: input.id, arn: input.hint, keyHint: input.hint, regions: [], connectedAt: new Date().toISOString() }; });
+  if (input.secret) putSecret(asset.id, org.id, input.provider, input.secret);
   store.logAuthorization({ orgId: org.id, assetId: asset.id, name: input.name, kind: "cloud", target: input.target, ip: ctx.ip, userId: user.id, email: user.email, reference: input.reference });
   store.addEvent({ orgId: org.id, assetId: asset.id, assetName: input.name, type: "added", text: `Connected ${input.provider === "azure" ? "Azure subscription" : "Google Cloud project"} ${input.id}` });
   audit(ctx, "cloud.connected", input.target, { asset: asset.id, provider: input.provider, identity: input.hint });
@@ -111,11 +118,20 @@ export async function cloudRoutes(ctx: Ctx): Promise<boolean> {
     return true;
   }
 
+  // What a customer needs to trust Lucent Shield without giving it a secret.
+  if (path === "/api/v1/cloud/federation" && method === "GET") {
+    const iss = issuer();
+    json(res, 200, iss ? { available: true, issuer: iss, subject: subjectFor(org.id), azureAudience: AZURE_AUDIENCE } : { available: false, reason: "This installation needs a public HTTPS address (LUCENT_PUBLIC_URL) for Microsoft and Google to check its tokens. Until then, use a secret or key." });
+    return true;
+  }
+
   if (path === "/api/v1/cloud/azure" && method === "POST") {
     if (!tries(org.id)) { json(res, 429, { error: "Too many attempts. Try again in a few minutes." }); return true; }
     const body = await readBody(req);
     if (body.authorized !== true) { json(res, 400, { error: "Confirm the subscription is yours, or that you are allowed to review it." }); return true; }
-    const cred = azureCreds(body);
+    const fed = body.federated === true;
+    if (fed && !issuer()) { json(res, 400, { error: "This installation cannot connect without a secret yet: it needs a public HTTPS address." }); return true; }
+    const cred = fed ? (GUID.test(String(body.clientId ?? "").trim()) && TENANT.test(String(body.tenantId ?? "").trim()) ? azureFederated(org.id, String(body.tenantId).trim(), String(body.clientId).trim()) : "Enter the directory (tenant) ID and the application (client) ID.") : azureCreds(body);
     if (typeof cred === "string") { json(res, 400, { error: cred }); return true; }
     const dep = departmentOf(ctx, body);
     if (dep && typeof dep === "object") { json(res, 400, dep); return true; }
@@ -127,7 +143,7 @@ export async function cloudRoutes(ctx: Ctx): Promise<boolean> {
     if (!sub) { json(res, wanted ? 400 : 409, { error: wanted ? "This app registration cannot see that subscription." : "It can see more than one subscription. Choose which one to connect.", subscriptions: subs }); return true; }
     const target = `azure:${sub.id}`;
     if (store.list(org.id).some((a) => a.kind === "cloud" && a.target === target)) { json(res, 409, { error: `Subscription ${sub.name} is already connected.` }); return true; }
-    const a = addCloud(ctx, { provider: "azure", target, id: sub.id, name: String(body.name ?? "").trim().slice(0, 100) || `Azure ${sub.name}`, hint: `app ${cred.clientId.slice(0, 8)}…`, departmentId: dep as string | null, secret: cred, reference: "Read-only app registration given by the subscription's owner" });
+    const a = addCloud(ctx, { provider: "azure", target, id: sub.id, name: String(body.name ?? "").trim().slice(0, 100) || `Azure ${sub.name}`, hint: `app ${cred.clientId.slice(0, 8)}…`, departmentId: dep as string | null, secret: fed ? null : cred, fed: fed ? { tenantId: cred.tenantId, clientId: cred.clientId } : undefined, reference: fed ? "Read-only app registration trusting Lucent Shield (no secret), set up by the subscription's owner" : "Read-only app registration given by the subscription's owner" });
     json(res, 200, { asset: { ...a, findings: undefined } });
     return true;
   }
@@ -136,7 +152,16 @@ export async function cloudRoutes(ctx: Ctx): Promise<boolean> {
     if (!tries(org.id)) { json(res, 429, { error: "Too many attempts. Try again in a few minutes." }); return true; }
     const body = await readBody(req);
     if (body.authorized !== true) { json(res, 400, { error: "Confirm the project is yours, or that you are allowed to review it." }); return true; }
-    const key = parseKey(body.key);
+    const fed = body.federated === true;
+    if (fed && !issuer()) { json(res, 400, { error: "This installation cannot connect without a key yet: it needs a public HTTPS address." }); return true; }
+    let key: GcpAuth | string;
+    if (fed) {
+      const projectId = String(body.projectId ?? "").trim(), provider = String(body.provider ?? "").trim().replace(/^\/\/iam\.googleapis\.com\//, ""), sa = String(body.serviceAccount ?? "").trim();
+      key = !/^[a-z][a-z0-9-]{4,28}[a-z0-9]$/.test(projectId) ? "Enter the project ID, like kola-prod-01."
+        : !PROVIDER.test(provider) ? "Enter the provider's full name: projects/PROJECT_NUMBER/locations/global/workloadIdentityPools/POOL/providers/PROVIDER."
+        : !/^[\w-]{6,30}@[a-z][a-z0-9-]{4,28}[a-z0-9]\.iam\.gserviceaccount\.com$/.test(sa) ? "Enter the service account's email, like lucent-shield-audit@kola-prod-01.iam.gserviceaccount.com."
+        : gcpFederated(org.id, projectId, provider, sa);
+    } else key = parseKey(body.key);
     if (typeof key === "string") { json(res, 400, { error: key }); return true; }
     const dep = departmentOf(ctx, body);
     if (dep && typeof dep === "object") { json(res, 400, dep); return true; }
@@ -144,7 +169,8 @@ export async function cloudRoutes(ctx: Ctx): Promise<boolean> {
     if (bad) { json(res, 400, { error: bad }); return true; }
     const target = `gcp:${key.project_id}`;
     if (store.list(org.id).some((a) => a.kind === "cloud" && a.target === target)) { json(res, 409, { error: `Project ${key.project_id} is already connected.` }); return true; }
-    const a = addCloud(ctx, { provider: "gcp", target, id: key.project_id, name: String(body.name ?? "").trim().slice(0, 100) || `Google Cloud ${key.project_id}`, hint: key.client_email, departmentId: dep as string | null, secret: key, reference: "Read-only service account given by the project's owner" });
+    const hint = "federated" in key ? key.serviceAccount : key.client_email;
+    const a = addCloud(ctx, { provider: "gcp", target, id: key.project_id, name: String(body.name ?? "").trim().slice(0, 100) || `Google Cloud ${key.project_id}`, hint, departmentId: dep as string | null, secret: "federated" in key ? null : key, fed: "federated" in key ? { provider: key.provider, serviceAccount: key.serviceAccount } : undefined, reference: "federated" in key ? "Read-only service account trusting Lucent Shield through workload identity (no key), set up by the project's owner" : "Read-only service account given by the project's owner" });
     json(res, 200, { asset: { ...a, findings: undefined } });
     return true;
   }

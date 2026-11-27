@@ -1,6 +1,16 @@
-# Implementation report: Lucent Shield 0.29 and Bash Cloud
+# Implementation report: Lucent Shield 0.30 and Bash Cloud
 
 Stage 1 of the Master Product Architecture directive: **foundation and the Bash Cloud link**, chosen by the founder from three options. Database: SQLite now, PostgreSQL-ready. Two-step login: stays compulsory for everyone.
+
+## Stage 10 (0.30): clouds without secrets, and app SDKs
+
+- **Lucent Shield is now an OpenID Connect issuer** (when it has a public HTTPS address). It publishes its public key and signs ten-minute tokens whose subject names one organisation. Azure (a federated credential on the app registration) and Google Cloud (a workload identity pool with an OIDC provider, allowed to impersonate a read-only service account) trust that subject, so no client secret or key file is ever given to Lucent Shield. The Integrations page shows each customer their exact issuer and subject and the steps; key-based connection remains for installations without a public address.
+- **SDKs for Node.js and Python**, one file each, no packages, served by Lucent Shield. They count failed and successful sign-ins, refused requests and errors (Express middleware for Node.js), and send a summary every 30 seconds. They never send request bodies, headers, cookies or query strings, only the first line of error messages, and they hash user names with the app key.
+- **Detective's new rules for apps**: password guessing, credential stuffing (one address, many accounts), possible account takeover (a sign-in that works from a guessing address, high), probing (refused requests) and error spikes (linked to a recent deployment). Below the thresholds, summaries are kept without an incident.
+- **App keys** from each website or repository card ("Connect your app"), shown once, stored as hashes.
+- Files: `src/server/oidc.ts`, `src/server/routes/sdk.ts`, `sdk/node/lucent-shield.mjs`, `sdk/python/lucent_shield.py`, `appEvents` in `src/server/detective.ts`, federation in `src/scanners/azure.ts` and `gcp.ts`, migration 10.
+- Tests: **105 of 105**. The stand-in Microsoft and Google fetch Lucent Shield's published key and check each token's signature, issuer, audience, subject and expiry, as they do, and refuse another organisation's subject. The real Node.js and Python SDKs run against the server; a user name, a query-string token, a card number in a path and a stack trace are checked not to reach it.
+- As before, not yet run against real Azure, Google Cloud, or a production app.
 
 ## Stage 9b (0.29): Microsoft Azure, Google Cloud and Kubernetes
 

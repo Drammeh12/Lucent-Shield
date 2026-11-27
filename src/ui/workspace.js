@@ -176,7 +176,7 @@ window.LucentWorkspace = function (h) {
     el.innerHTML = `<div class="empty">Loading…</div>`;
     let d;
     try { d = await api("/api/v1/integrations"); } catch (ex) { el.innerHTML = `<div class="empty">${esc(ex.message)}</div>`; return; }
-    if (ctx?.perms?.includes("assets.write")) { try { d.awsSetup = await api("/api/v1/cloud/aws/setup"); } catch { d.awsSetup = null; } }
+    if (ctx?.perms?.includes("assets.write")) { try { [d.awsSetup, d.fed] = await Promise.all([api("/api/v1/cloud/aws/setup"), api("/api/v1/cloud/federation")]); } catch { d.awsSetup = d.awsSetup || null; } }
     const tag = (s) => `<span class="tag ${STATE[s][0]}">${STATE[s][1]}</span>`;
     const b = d.bashcloud;
     el.innerHTML = `
@@ -256,9 +256,30 @@ window.LucentWorkspace = function (h) {
     const list = d.clouds.filter((c) => c.provider === provider);
     return `<div class="pnl adm-block intg"><div class="ph"><h3>${ic("globe", 16)} ${P.name}</h3>${list.length ? `<span class="tag secure">${list.length} connected</span>` : `<span class="tag secure">Available</span>`}</div>
       <p>${P.intro}</p>
-      ${list.length ? `<div class="adm-table"><table><thead><tr><th>${P.unit === "project" ? "Project" : "Subscription"}</th><th>Access</th><th>Last assessed</th><th>State</th><th></th></tr></thead><tbody>${list.map((c) => `<tr data-cid="${esc(c.id)}" data-provider="${provider}"><td><b>${esc(c.name)}</b><div class="sub mono">${esc(c.accountId || "")}</div></td><td class="mono">${esc(c.keyHint || "")}</td><td>${c.lastScanAt ? timeAgo(c.lastScanAt) : "Not yet"}</td><td>${shieldTag(c.shield)}</td>
-        <td>${write ? `<button class="linkbtn" data-cscan type="button">Assess now</button><button class="linkbtn" data-oreplace type="button">Replace ${provider === "gcp" ? "key" : "secret"}</button>` : ""}</td></tr>`).join("")}</tbody></table></div>` : ""}
-      ${write ? `<details class="adv"><summary>Connect ${list.length ? "another" : "a"} ${P.unit}</summary>
+      ${list.length ? `<div class="adm-table"><table><thead><tr><th>${P.unit === "project" ? "Project" : "Subscription"}</th><th>Access</th><th>Last assessed</th><th>State</th><th></th></tr></thead><tbody>${list.map((c) => `<tr data-cid="${esc(c.id)}" data-provider="${provider}"><td><b>${esc(c.name)}</b><div class="sub mono">${esc(c.accountId || "")}</div></td><td>${c.method === "federated" ? `<span class="tag secure">No secret stored</span>` : `<span class="mono">${esc(c.keyHint || "")}</span>`}</td><td>${c.lastScanAt ? timeAgo(c.lastScanAt) : "Not yet"}</td><td>${shieldTag(c.shield)}</td>
+        <td>${write ? `<button class="linkbtn" data-cscan type="button">Assess now</button>${c.method === "federated" ? "" : `<button class="linkbtn" data-oreplace type="button">Replace ${provider === "gcp" ? "key" : "secret"}</button>`}` : ""}</td></tr>`).join("")}</tbody></table></div>` : ""}
+      ${write && d.fed?.available ? `<details class="adv"><summary>Connect ${list.length ? "another" : "a"} ${P.unit} without a ${provider === "gcp" ? "key" : "secret"} (recommended)</summary>
+        <p class="faint small">Your ${provider === "gcp" ? "project" : "app registration"} trusts short-lived tokens that Lucent Shield signs for your organisation only. Nothing secret is given to Lucent Shield.</p>
+        <ol class="steps-small">${(provider === "azure" ? [
+          "Create the app registration lucent-shield-audit (no client secret needed) and give it the <b>Reader</b> role on the subscription.",
+          `In the registration, Certificates and secrets, Federated credentials, Add credential, scenario "Other issuer". Issuer: <b class="mono">${esc(d.fed.issuer)}</b>. Subject identifier: <b class="mono">${esc(d.fed.subject)}</b>. Audience: <b class="mono">${esc(d.fed.azureAudience)}</b>.`,
+          "Copy the Directory (tenant) ID and Application (client) ID below.",
+        ] : [
+          `In IAM, Workload Identity Federation, create a pool (for example lucent-pool) and add an OpenID Connect provider. Issuer URL: <b class="mono">${esc(d.fed.issuer)}</b>. Audiences: the default. Attribute mapping: google.subject = assertion.sub. Attribute condition: <b class="mono">assertion.sub == '${esc(d.fed.subject)}'</b>.`,
+          "Create the service account lucent-shield-audit with only <b>Viewer</b> and <b>Security Reviewer</b>.",
+          `On that service account, Permissions, grant <b>Workload Identity User</b> to <b class="mono">principal://iam.googleapis.com/projects/PROJECT_NUMBER/locations/global/workloadIdentityPools/lucent-pool/subject/${esc(d.fed.subject)}</b>.`,
+          "Copy the project ID, the provider's full name and the service account's email below.",
+        ]).map((x) => `<li>${x}</li>`).join("")}</ol>
+        <form class="cform" data-cloud="${provider}" data-fed="1">
+          <input name="name" maxlength="100" placeholder="Name, e.g. Production" aria-label="Name">
+          ${provider === "azure" ? `<input name="tenantId" required maxlength="100" placeholder="Directory (tenant) ID" aria-label="Directory (tenant) ID" spellcheck="false"><input name="clientId" required maxlength="40" placeholder="Application (client) ID" aria-label="Application (client) ID" spellcheck="false"><input name="subscriptionId" maxlength="40" placeholder="Subscription ID (if it can see more than one)" aria-label="Subscription ID" spellcheck="false">`
+            : `<input name="projectId" required maxlength="40" placeholder="Project ID, e.g. kola-prod-01" aria-label="Project ID" spellcheck="false"><input name="provider" required maxlength="300" placeholder="projects/123…/locations/global/workloadIdentityPools/lucent-pool/providers/…" aria-label="Provider name" spellcheck="false"><input name="serviceAccount" required maxlength="120" placeholder="lucent-shield-audit@kola-prod-01.iam.gserviceaccount.com" aria-label="Service account email" spellcheck="false">`}
+          ${deptSelect(ctx)}
+          <label class="agree"><input type="checkbox" name="authorized"><span>This ${P.unit} is ours (or I am allowed to review it), and I permit Lucent Shield to read its security settings this way, now and on a schedule if monitored. This permission is recorded.</span></label>
+          <button class="btn small" type="submit">Connect and assess</button><div class="err" role="alert"></div>
+        </form>
+      </details>` : ""}
+      ${write ? `<details class="adv"><summary>Connect ${list.length ? "another" : "a"} ${P.unit} with a ${provider === "gcp" ? "key file" : "client secret"}</summary>
         <ol class="steps-small">${P.steps.map((x) => `<li>${x}</li>`).join("")}</ol>
         <form class="cform" data-cloud="${provider}">
           <input name="name" maxlength="100" placeholder="Name, e.g. Production" aria-label="Name">
@@ -267,7 +288,7 @@ window.LucentWorkspace = function (h) {
           <label class="agree"><input type="checkbox" name="authorized"><span>This ${P.unit} is ours (or I am allowed to review it), and I permit Lucent Shield to read its security settings with this access, now and on a schedule if monitored. This permission is recorded.</span></label>
           <button class="btn small" type="submit">Connect and assess</button><div class="err" role="alert"></div>
         </form>
-        <p class="adm-note">The ${provider === "gcp" ? "key" : "secret"} is encrypted before it is stored, never shown again, and used only to read. Connecting without any secret (workload identity federation) is planned.</p>
+        <p class="adm-note">The ${provider === "gcp" ? "key" : "secret"} is encrypted before it is stored, never shown again, and used only to read.${d.fed?.available ? " Connecting without one, above, is safer." : ""}</p>
       </details>` : ""}
     </div>`;
   }
@@ -358,7 +379,8 @@ window.LucentWorkspace = function (h) {
       const provider = f.dataset.cloud, err = f.querySelector(".err"), btn = f.querySelector("button[type=submit]");
       err.textContent = ""; btn.disabled = true; btn.textContent = "Checking the access…";
       const body = { name: val(f, "name"), departmentId: val(f, "departmentId") || null, authorized: f.authorized.checked };
-      if (provider === "azure") Object.assign(body, { tenantId: val(f, "tenantId"), clientId: val(f, "clientId"), clientSecret: f.clientSecret.value.trim(), subscriptionId: val(f, "subscriptionId") });
+      if (f.dataset.fed) Object.assign(body, provider === "azure" ? { federated: true, tenantId: val(f, "tenantId"), clientId: val(f, "clientId"), subscriptionId: val(f, "subscriptionId") } : { federated: true, projectId: val(f, "projectId"), provider: val(f, "provider"), serviceAccount: val(f, "serviceAccount") });
+      else if (provider === "azure") Object.assign(body, { tenantId: val(f, "tenantId"), clientId: val(f, "clientId"), clientSecret: f.clientSecret.value.trim(), subscriptionId: val(f, "subscriptionId") });
       else body.key = f.key.value.trim();
       try {
         const a = (await api(`/api/v1/cloud/${provider}`, { method: "POST", body })).asset;

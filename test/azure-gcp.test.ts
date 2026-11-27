@@ -6,7 +6,7 @@ import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { spawn, type ChildProcess } from "node:child_process";
 import { createServer, type Server } from "node:http";
-import { generateKeyPairSync, createVerify } from "node:crypto";
+import { generateKeyPairSync, createVerify, createPublicKey } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -19,10 +19,34 @@ const GKEY = { type: "service_account", project_id: "kola-prod-01", client_email
 const seen: string[] = [];
 const OLD = "2024-01-01T00:00:00Z";
 let azureSubs = [SUB];
+const POOL = "projects/123456789012/locations/global/workloadIdentityPools/lucent-pool/providers/lucent-oidc";
+const trusted = { subject: "" };
+let lucentBase = "";
+/** Like Microsoft and Google: fetch the issuer's published key and check the token. */
+async function checkLucentToken(jwt: string, audience: string): Promise<string | null> {
+  const [h, c, s] = String(jwt).split(".");
+  const head = JSON.parse(Buffer.from(h, "base64url").toString()), claims = JSON.parse(Buffer.from(c, "base64url").toString());
+  const conf = await (await fetch(`${claims.iss}/.well-known/openid-configuration`)).json();
+  const keys = (await (await fetch(conf.jwks_uri)).json()).keys;
+  const jwk = keys.find((k: any) => k.kid === head.kid);
+  if (!jwk) return "unknown key";
+  if (!createVerify("RSA-SHA256").update(`${h}.${c}`).verify(createPublicKey({ key: jwk, format: "jwk" }), Buffer.from(s, "base64url"))) return "bad signature";
+  if (claims.iss !== lucentBase || conf.issuer !== lucentBase) return "untrusted issuer";
+  if (claims.aud !== audience) return `wrong audience ${claims.aud}`;
+  if (claims.sub !== trusted.subject) return "subject not trusted";
+  if (claims.exp < Date.now() / 1000 || claims.exp - claims.iat > 3600) return "expired";
+  return null;
+}
 
-function azure(url: URL, method: string, body: string, auth: string): [number, unknown] {
+async function azure(url: URL, method: string, body: string, auth: string): Promise<[number, unknown]> {
   if (url.pathname.endsWith("/oauth2/v2.0/token")) {
     const f = new URLSearchParams(body);
+    if (f.get("client_assertion")) {
+      if (f.get("client_assertion_type") !== "urn:ietf:params:oauth:client-assertion-type:jwt-bearer" || f.get("client_secret")) return [400, { error: "invalid_request" }];
+      const bad = await checkLucentToken(f.get("client_assertion")!, "api://AzureADTokenExchange");
+      if (bad || f.get("client_id") !== AZ.clientId) return [401, { error: "invalid_client", error_description: `AADSTS70021: No matching federated identity record found (${bad}).` }];
+      return [200, { access_token: "az-token", token_type: "Bearer", expires_in: 3599 }];
+    }
     if (f.get("client_secret") !== AZ.clientSecret || f.get("client_id") !== AZ.clientId || !url.pathname.includes(AZ.tenantId)) return [401, { error: "invalid_client", error_description: "AADSTS7000215: Invalid client secret provided." }];
     if (f.get("scope") !== "https://management.azure.com/.default") return [400, { error: "invalid_scope" }];
     return [200, { access_token: "az-token", token_type: "Bearer", expires_in: 3599 }];
@@ -47,7 +71,19 @@ function azure(url: URL, method: string, body: string, auth: string): [number, u
   return [404, { error: { code: "NotFound", message: p } }];
 }
 
-function google(host: string, path: string, method: string, body: string, auth: string): [number, unknown] {
+async function google(host: string, path: string, method: string, body: string, auth: string): Promise<[number, unknown]> {
+  if (host === "sts.googleapis.com" && path === "/v1/token") {
+    const j = JSON.parse(body);
+    if (j.audience !== `//iam.googleapis.com/${POOL}` || j.subjectTokenType !== "urn:ietf:params:oauth:token-type:jwt") return [400, { error: "invalid_request" }];
+    const bad = await checkLucentToken(j.subjectToken, `https://iam.googleapis.com/${POOL}`);
+    if (bad) return [400, { error: "invalid_grant", error_description: `The audience or subject is not allowed (${bad}).` }];
+    return [200, { access_token: "federated-token", token_type: "Bearer", expires_in: 3600 }];
+  }
+  if (host === "iamcredentials.googleapis.com") {
+    if (auth !== "Bearer federated-token" || !decodeURIComponent(path).includes("lucent-audit@kola-prod-01.iam.gserviceaccount.com:generateAccessToken")) return [403, { error: { code: 403, status: "PERMISSION_DENIED", message: "iam.serviceAccounts.getAccessToken denied" } }];
+    if (!JSON.parse(body).scope.includes("https://www.googleapis.com/auth/cloud-platform.read-only")) return [400, { error: { code: 400, message: "scope" } }];
+    return [200, { accessToken: "g-token", expireTime: new Date(Date.now() + 3600_000).toISOString() }];
+  }
   if (host === "oauth2.googleapis.com" && path === "/token") {
     const f = new URLSearchParams(body);
     const [h, c, s] = String(f.get("assertion")).split(".");
@@ -82,11 +118,11 @@ let fake: Server, proc: ChildProcess, base = "", dataDir = "";
 before(async () => {
   fake = createServer((req, res) => {
     let body = ""; req.on("data", (c) => (body += c));
-    req.on("end", () => {
+    req.on("end", async () => {
       const url = new URL(req.url ?? "/", "http://x");
       let out: [number, unknown];
-      if (url.pathname.startsWith("/az-login/") || url.pathname.startsWith("/az/")) out = azure(new URL(url.pathname.replace(/^\/(az-login|az)/, "") + url.search, "http://x"), req.method ?? "GET", body, String(req.headers.authorization ?? ""));
-      else { const [, , host, ...rest] = url.pathname.split("/"); out = google(host, "/" + rest.join("/"), req.method ?? "GET", body, String(req.headers.authorization ?? "")); }
+      if (url.pathname.startsWith("/az-login/") || url.pathname.startsWith("/az/")) out = await azure(new URL(url.pathname.replace(/^\/(az-login|az)/, "") + url.search, "http://x"), req.method ?? "GET", body, String(req.headers.authorization ?? ""));
+      else { const [, , host, ...rest] = url.pathname.split("/"); out = await google(host, "/" + rest.join("/"), req.method ?? "GET", body, String(req.headers.authorization ?? "")); }
       res.writeHead(out[0], { "content-type": "application/json" }); res.end(JSON.stringify(out[1]));
     });
   });
@@ -95,7 +131,8 @@ before(async () => {
   dataDir = mkdtempSync(join(tmpdir(), "ls-azgcp-"));
   const port = 20000 + Math.floor(Math.random() * 30000);
   base = `http://127.0.0.1:${port}`;
-  const env: NodeJS.ProcessEnv = { ...process.env, PORT: String(port), LUCENT_DATA_DIR: dataDir, LUCENT_TICK_MS: "3600000", LUCENT_REQUIRE_2FA: "0", LUCENT_AZURE_LOGIN_ENDPOINT: `${f}/az-login`, LUCENT_AZURE_ENDPOINT: `${f}/az`, LUCENT_GCP_ENDPOINT: f };
+  lucentBase = base;
+  const env: NodeJS.ProcessEnv = { ...process.env, PORT: String(port), LUCENT_DATA_DIR: dataDir, LUCENT_TICK_MS: "3600000", LUCENT_REQUIRE_2FA: "0", LUCENT_PUBLIC_URL: base, LUCENT_OIDC_INSECURE: "1", LUCENT_AZURE_LOGIN_ENDPOINT: `${f}/az-login`, LUCENT_AZURE_ENDPOINT: `${f}/az`, LUCENT_GCP_ENDPOINT: f };
   delete env.LUCENT_LIMITS;
   proc = spawn(process.execPath, [...process.execArgv, join(import.meta.dirname, "..", "src/server/server.ts")], { env, stdio: "ignore" });
   for (let i = 0; i < 100; i++) { try { await fetch(base + "/api/auth"); break; } catch { await new Promise((r) => setTimeout(r, 100)); } }
@@ -185,4 +222,37 @@ test("Google Cloud: connect with a read-only service account key, assess, key ke
   assert.match((await call(`/api/v1/cloud/${asset.id}/credentials`, "POST", { key: JSON.stringify({ ...GKEY, project_id: "another-project" }) }, me)).data.error, /not kola-prod-01/);
   const ov = (await call("/api/v1/overview", "GET", undefined, me)).data;
   assert.equal(ov.assets.groups.gcp.count, 1);
+});
+
+test("without secrets: Azure and Google Cloud trust Lucent Shield's signed token for one organisation", async () => {
+  const me = (await call("/api/signup", "POST", { name: "Chidi", email: "chidi@example.com", password: "Chidi-Long-Password-1" })).cookie;
+  const fed = (await call("/api/v1/cloud/federation", "GET", undefined, me)).data;
+  assert.equal(fed.available, true);
+  assert.equal(fed.issuer, base);
+  assert.match(fed.subject, /^lucent:org:[0-9a-f-]{36}$/);
+  const disc = await (await fetch(`${base}/.well-known/openid-configuration`)).json();
+  assert.equal(disc.jwks_uri, `${base}/.well-known/jwks.json`);
+  assert.equal((await (await fetch(disc.jwks_uri)).json()).keys[0].alg, "RS256");
+
+  // The cloud trusts another organisation's subject: refused.
+  trusted.subject = "lucent:org:someone-else";
+  assert.match((await call("/api/v1/cloud/azure", "POST", { federated: true, tenantId: AZ.tenantId, clientId: AZ.clientId, subscriptionId: SUB, authorized: true }, me)).data.error, /did not accept/);
+  trusted.subject = fed.subject;
+  azureSubs = [SUB];
+  const az = await call("/api/v1/cloud/azure", "POST", { federated: true, tenantId: AZ.tenantId, clientId: AZ.clientId, authorized: true, name: "Kola (no secret)" }, me);
+  assert.equal(az.status, 200, JSON.stringify(az.data));
+  assert.equal(az.data.asset.cloud.method, "federated");
+  const s1 = await call(`/api/assets/${az.data.asset.id}/scan`, "POST", { authorized: true }, me);
+  assert.ok(s1.data.asset.findings.some((f: any) => f.rule === "cloud.azure.sql-open-internet"));
+
+  assert.match((await call("/api/v1/cloud/gcp", "POST", { federated: true, projectId: "kola-prod-01", provider: "nope", serviceAccount: "lucent-audit@kola-prod-01.iam.gserviceaccount.com", authorized: true }, me)).data.error, /provider's full name/);
+  assert.match((await call("/api/v1/cloud/gcp", "POST", { federated: true, projectId: "kola-prod-01", provider: POOL, serviceAccount: "other-sa@kola-prod-01.iam.gserviceaccount.com", authorized: true }, me)).data.error, /did not accept/);
+  const g = await call("/api/v1/cloud/gcp", "POST", { federated: true, projectId: "kola-prod-01", provider: `//iam.googleapis.com/${POOL}`, serviceAccount: "lucent-audit@kola-prod-01.iam.gserviceaccount.com", authorized: true }, me);
+  assert.equal(g.status, 200, JSON.stringify(g.data));
+  const s2 = await call(`/api/assets/${g.data.asset.id}/scan`, "POST", { authorized: true }, me);
+  assert.ok(s2.data.asset.findings.some((f: any) => f.rule === "cloud.gcp.bucket-public"));
+
+  const db = new DatabaseSync(join(dataDir, "lucent.db"));
+  for (const id of [az.data.asset.id, g.data.asset.id]) assert.equal((db.prepare("SELECT COUNT(*) AS n FROM asset_secrets WHERE asset_id = ?").get(id) as { n: number }).n, 0, "nothing secret is stored");
+  db.close();
 });

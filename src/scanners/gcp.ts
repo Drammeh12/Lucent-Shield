@@ -10,6 +10,10 @@ import { createSign } from "node:crypto";
 import type { Finding, ScanResult } from "../types.ts";
 
 export interface GcpKey { client_email: string; private_key: string; project_id: string; token_uri?: string }
+/** No key at all: Lucent Shield's signed token, exchanged through the customer's workload identity pool, then a short-lived token for their read-only service account. */
+export interface GcpFederated { federated: true; project_id: string; provider: string; serviceAccount: string; assertion: (audience: string) => string }
+export type GcpAuth = GcpKey | GcpFederated;
+export const PROVIDER = /^projects\/\d{1,20}\/locations\/global\/workloadIdentityPools\/[a-z0-9-]{4,32}\/providers\/[a-z0-9-]{4,32}$/;
 type Fetch = (url: string, init?: RequestInit) => Promise<Response>;
 
 export class GcpError extends Error {
@@ -30,15 +34,32 @@ export class Gcp {
   calls = 0;
   private token = "";
   /** A test endpoint replaces every Google host: https://x.googleapis.com/p becomes <endpoint>/__gcp/x.googleapis.com/p. */
-  constructor(private key: GcpKey, private fetcher: Fetch = fetch, private endpoint = (process.env.LUCENT_GCP_ENDPOINT ?? "").trim().replace(/\/+$/, "")) {}
+  constructor(private key: GcpAuth, private fetcher: Fetch = fetch, private endpoint = (process.env.LUCENT_GCP_ENDPOINT ?? "").trim().replace(/\/+$/, "")) {}
   url(u: string): string { return this.endpoint ? u.replace(/^https:\/\//, `${this.endpoint}/__gcp/`) : u; }
 
+  private async post(u: string, body: string, type: string, auth?: string): Promise<any> {
+    let r: Response;
+    try { r = await this.fetcher(this.url(u), { method: "POST", headers: { "content-type": type, ...(auth ? { authorization: `Bearer ${auth}` } : {}) }, body, signal: AbortSignal.timeout(20_000) }); }
+    catch (e) { throw new GcpError("Network", `Could not reach Google (${e instanceof Error ? e.message : String(e)}).`, 0); }
+    const j: any = await r.json().catch(() => ({}));
+    if (!r.ok) throw new GcpError(String(j.error?.status ?? j.error ?? "SignInFailed"), String(j.error?.message ?? j.error_description ?? `Google answered ${r.status}.`).slice(0, 300), r.status);
+    return j;
+  }
   async signIn(): Promise<string> {
+    if ("federated" in this.key) {
+      const k = this.key;
+      const audience = `//iam.googleapis.com/${k.provider}`;
+      const sts = await this.post("https://sts.googleapis.com/v1/token", JSON.stringify({ grantType: "urn:ietf:params:oauth:grant-type:token-exchange", audience, scope: "https://www.googleapis.com/auth/cloud-platform", requestedTokenType: "urn:ietf:params:oauth:token-type:access_token", subjectToken: k.assertion(`https:${audience}`), subjectTokenType: "urn:ietf:params:oauth:token-type:jwt" }), "application/json");
+      const sa = await this.post(`https://iamcredentials.googleapis.com/v1/projects/-/serviceAccounts/${encodeURIComponent(k.serviceAccount)}:generateAccessToken`, JSON.stringify({ scope: ["https://www.googleapis.com/auth/cloud-platform.read-only"], lifetime: "3600s" }), "application/json", sts.access_token);
+      if (!sa.accessToken) throw new GcpError("SignInFailed", "Google did not return a token for the service account.", 0);
+      return (this.token = sa.accessToken);
+    }
     const now = Math.floor(Date.now() / 1000);
-    const claims = { iss: this.key.client_email, scope: "https://www.googleapis.com/auth/cloud-platform.read-only", aud: "https://oauth2.googleapis.com/token", iat: now, exp: now + 3600 };
+    const key = this.key as GcpKey;
+    const claims = { iss: key.client_email, scope: "https://www.googleapis.com/auth/cloud-platform.read-only", aud: "https://oauth2.googleapis.com/token", iat: now, exp: now + 3600 };
     const unsigned = `${b64({ alg: "RS256", typ: "JWT" })}.${b64(claims)}`;
     let sig: Buffer;
-    try { sig = createSign("RSA-SHA256").update(unsigned).sign(this.key.private_key); } catch { throw new GcpError("BadKey", "The private key in this file could not be read.", 0); }
+    try { sig = createSign("RSA-SHA256").update(unsigned).sign(key.private_key); } catch { throw new GcpError("BadKey", "The private key in this file could not be read.", 0); }
     let r: Response;
     try { r = await this.fetcher(this.url("https://oauth2.googleapis.com/token"), { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body: new URLSearchParams({ grant_type: "urn:ietf:params:oauth:grant-type:jwt-bearer", assertion: `${unsigned}.${b64(sig)}` }).toString(), signal: AbortSignal.timeout(20_000) }); }
     catch (e) { throw new GcpError("Network", `Could not reach Google sign-in (${e instanceof Error ? e.message : String(e)}).`, 0); }
@@ -73,7 +94,7 @@ export class Gcp {
 
 const covers = (spec: string, port: number) => (spec.includes("-") ? +spec.split("-")[0] <= port && port <= +spec.split("-")[1] : +spec === port);
 
-export async function scanGcp(key: GcpKey, opts: { fetcher?: Fetch } = {}): Promise<ScanResult & { inventory: Record<string, number> }> {
+export async function scanGcp(key: GcpAuth, opts: { fetcher?: Fetch } = {}): Promise<ScanResult & { inventory: Record<string, number> }> {
   const startedAt = new Date().toISOString();
   const g = new Gcp(key, opts.fetcher);
   await g.signIn();

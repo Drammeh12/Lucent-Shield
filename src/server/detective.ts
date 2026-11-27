@@ -73,12 +73,23 @@ function clean(type: string, d: any): Record<string, unknown> {
       samples: (Array.isArray(d.samples) ? d.samples : []).slice(0, 10).map((x: any) => ({ at: clip(x?.at, 40), ip: clip(x?.ip, 64), rule: clip(x?.rule, 120), method: clip(x?.method, 10), path: clip(x?.path, 160), blocked: !!x?.blocked })),
     };
   }
+  if (type === "sdk.events") {
+    const kinds = ["loginFailed", "loginSucceeded", "accessDenied", "error"];
+    return {
+      from: clip(d.from, 40), to: clip(d.to, 40), sdk: clip(d.sdk, 30),
+      counts: Object.fromEntries(kinds.map((k) => [k, num(d.counts?.[k])])),
+      users: num(d.users),
+      sources: (Array.isArray(d.sources) ? d.sources : []).slice(0, 10).map((x: any) => ({ ip: clip(x?.ip, 64), loginFailed: num(x?.loginFailed), loginSucceeded: num(x?.loginSucceeded), accessDenied: num(x?.accessDenied), users: num(x?.users) })),
+      errors: (Array.isArray(d.errors) ? d.errors : []).slice(0, 5).map((x: any) => ({ name: clip(x?.name, 60), message: clip(x?.message, 160), count: num(x?.count), path: clip(x?.path, 160) })),
+      samples: (Array.isArray(d.samples) ? d.samples : []).slice(0, 10).map((x: any) => ({ at: clip(x?.at, 40), kind: clip(x?.kind, 20), ip: clip(x?.ip, 64), path: clip(x?.path, 160), status: num(x?.status) })),
+    };
+  }
   if (type.startsWith("deploy.") || type.startsWith("app.")) return { commit: clip(d.commit, 64), error: clip(d.error, 400), deployedAt: clip(d.deployedAt, 40) };
   if (type === "scan.new_serious") return { opened: (Array.isArray(d.opened) ? d.opened : []).slice(0, 20).map((f: any) => ({ id: clip(f?.id, 40), title: clip(f?.title, 200), severity: clip(f?.severity, 10), rule: clip(f?.rule, 80) })) };
   return { reason: clip(d.reason, 300) };
 }
 
-export interface Signal { id: string; orgId: string; assetId: string | null; at: string; source: "bashcloud" | "scan"; type: string; data: any; incidentId: string | null }
+export interface Signal { id: string; orgId: string; assetId: string | null; at: string; source: "bashcloud" | "scan" | "sdk"; type: string; data: any; incidentId: string | null }
 
 /** Stores a signal and runs the rules on it. Returns the incident it opened or joined, if any. */
 export function signal(input: { orgId: string; asset: Asset | null; source: Signal["source"]; type: string; data?: unknown; at?: string }): Incident | null {
@@ -271,12 +282,66 @@ function newWeakness(s: Signal, asset: Asset): Incident | null {
   }), `New: ${opened.map((f) => f.title).join("; ")}.`);
 }
 
+/** When what an app reports through the SDK deserves a person's attention. */
+export const APP_THRESHOLD = { loginFailed: 20, perSourceFailed: 10, usersPerSource: 5, accessDenied: 30, perSourceDenied: 15, errors: 25 };
+
+function appEvents(s: Signal, asset: Asset): Incident | null {
+  const d = s.data, c = d.counts ?? {};
+  const sources: any[] = d.sources ?? [];
+  const guessing = sources.filter((x) => x.loginFailed >= APP_THRESHOLD.perSourceFailed || x.users >= APP_THRESHOLD.usersPerSource);
+  const takeover = guessing.filter((x) => x.loginSucceeded > 0);
+  const probing = sources.filter((x) => x.accessDenied >= APP_THRESHOLD.perSourceDenied);
+  let inc: Incident | null = null;
+  if (c.loginFailed >= APP_THRESHOLD.loginFailed || guessing.length) {
+    inc = upsert(s, "app-logins", "suspicious_activity", takeover.length ? "high" : "medium", (prev) => ({
+      title: takeover.length ? `Possible account takeover in ${asset.name}` : sources.some((x) => x.users >= APP_THRESHOLD.usersPerSource) ? `Credential stuffing against ${asset.name}` : `Password guessing against ${asset.name}`,
+      summary: `${asset.name} reported ${c.loginFailed} failed sign-ins${guessing.length ? `, ${guessing.length === 1 ? "most from one address" : `from ${guessing.length} busy addresses`}` : ""}${takeover.length ? `, and a sign-in that worked from an address that had been failing` : ""}.`,
+      evidence: [...(prev?.evidence ?? []), { text: `${c.loginFailed} failed and ${c.loginSucceeded} successful sign-ins between ${String(d.from).slice(11, 16)} and ${String(d.to).slice(11, 16)} UTC. ${guessing.slice(0, 3).map((x) => `${x.ip}: ${x.loginFailed} failed${x.users ? ` across ${x.users} accounts` : ""}${x.loginSucceeded ? `, ${x.loginSucceeded} succeeded` : ""}`).join("; ")}`, signals: [s.id] }],
+      confidence: { level: guessing.length ? "high" : "medium", why: "The app itself reported these sign-ins through the Lucent Shield SDK." },
+      probableCause: takeover.length ? "Someone guessed or already had a working password." : "Automated password guessing, or a list of stolen passwords being tried.",
+      alternatives: ["A misconfigured client retrying with an old password.", "Your own load or security testing."],
+      nextSteps: [...(takeover.length ? ["Reset the password of the account that signed in from the busy address, and end its sessions."] : []), "Rate-limit sign-ins per address and per account.", "Turn on two-step login for your users if the app has it.", ...(guessing[0] ? [`Consider blocking ${guessing[0].ip} if it continues.`] : [])],
+      humanReview: { needed: takeover.length > 0, why: takeover.length ? "A sign-in succeeded from an address that was guessing passwords." : "Review when convenient." },
+      method: "rules",
+    }), `${c.loginFailed} more failed sign-ins.`);
+  }
+  if (c.accessDenied >= APP_THRESHOLD.accessDenied || probing.length) {
+    inc = upsert(s, "app-probing", "suspicious_activity", "medium", (prev) => ({
+      title: `Someone is trying pages they may not open in ${asset.name}`,
+      summary: `${asset.name} refused ${c.accessDenied} requests${probing.length ? `, mostly from ${probing.map((x) => x.ip).slice(0, 2).join(" and ")}` : ""}.`,
+      evidence: [...(prev?.evidence ?? []), { text: `${c.accessDenied} refused requests (401 or 403). ${(d.samples ?? []).filter((x: any) => x.kind === "accessDenied").slice(0, 3).map((x: any) => `${x.ip} ${x.path}`).join("; ")}`, signals: [s.id] }],
+      confidence: { level: probing.length ? "high" : "medium", why: "The app reported each refusal itself." },
+      probableCause: "Someone exploring for pages or data they should not reach, such as other users' records.",
+      alternatives: ["A front end calling an endpoint without the right session after a change.", "Expired sessions retrying."],
+      nextSteps: ["Check the paths in the evidence: are they other users' records or admin pages?", "Make sure every refused request is refused by the server, not only hidden in the interface."],
+      humanReview: { needed: false, why: "Refused requests did not get through; review when convenient." },
+      method: "rules",
+    }), `${c.accessDenied} more refused requests.`);
+  }
+  if (c.error >= APP_THRESHOLD.errors) {
+    const deploy = recent(asset.id, ["deploy.succeeded"], 2 * 3_600_000, s.at)[0];
+    inc = upsert(s, "app-errors", "application_defect", c.error >= 100 ? "high" : "medium", (prev) => ({
+      title: `${asset.name} is failing${deploy ? " after a deployment" : ""}`,
+      summary: `${asset.name} reported ${c.error} errors${deploy ? `, starting after version ${String(deploy.data.commit ?? "").slice(0, 7)} was deployed` : ""}.`,
+      evidence: [...(prev?.evidence ?? []), { text: `${c.error} errors. ${(d.errors ?? []).slice(0, 3).map((x: any) => `${x.name}: ${x.message} (${x.count})${x.path ? ` at ${x.path}` : ""}`).join("; ")}`, signals: [s.id, ...(deploy ? [deploy.id] : [])] }],
+      confidence: { level: "high", why: "The app reported these errors itself." },
+      probableCause: deploy ? "A defect in the new version." : "A defect, or a service the app depends on (database, payment provider) failing.",
+      alternatives: ["Unusual input from an attacker causing errors.", "A spike in traffic beyond what the app can handle."],
+      nextSteps: [...(deploy ? ["Roll back to the version before if users are affected."] : []), "Read the app's logs for the error messages in the evidence."],
+      humanReview: { needed: c.error >= 100, why: c.error >= 100 ? "Many errors: users are probably affected." : "Review when convenient." },
+      method: "rules",
+    }), `${c.error} more errors.`);
+  }
+  return inc;
+}
+
 function correlate(s: Signal, asset: Asset | null): Incident | null {
   if (!asset) return null;
   let inc: Incident | null = null;
   if (s.type === "shield.attacks") inc = attacks(s, asset);
   else if (["deploy.failed", "app.crashed", "app.restarted", "scan.unreachable"].includes(s.type)) inc = availability(s, asset);
   else if (s.type === "scan.new_serious") inc = newWeakness(s, asset);
+  else if (s.type === "sdk.events") inc = appEvents(s, asset);
   else if (s.type === "scan.recovered") {
     const cur = openIncident(s.orgId, s.assetId, "availability");
     if (cur) { attach(s.id, cur.id); addEvent(cur.id, "signal", `${asset.name} answered again in the latest assessment.`, null, s.at); return get(s.orgId, cur.id)!; }

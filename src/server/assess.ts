@@ -7,6 +7,7 @@ import { getSecret } from "./secrets.ts";
 import { roleCredentials } from "./awsrole.ts";
 import { scanAzure, AzureError, type AzureCredentials } from "../scanners/azure.ts";
 import { scanGcp, GcpError, type GcpKey } from "../scanners/gcp.ts";
+import { azureFederated, gcpFederated } from "./routes/cloud.ts";
 import { store, type Asset } from "./store.ts";
 import type { ScanResult } from "../types.ts";
 
@@ -15,7 +16,10 @@ export async function assess(asset: Asset, userId?: string): Promise<ScanResult>
   const now = new Date().toISOString();
   const fail = (title: string, detail: string, remediation: string): ScanResult => ({ tool: "Lucent Shield", version: VERSION, target: asset.target, mode: "cloud", startedAt: now, finishedAt: now, filesScanned: 0, findings: [{ rule: "scan.failed", severity: "info", category: "cloud", title, detail, remediation }] });
   if (asset.cloud?.provider === "azure" || asset.cloud?.provider === "gcp") {
-    const secret = getSecret<any>(asset.id);
+    const f = asset.cloud.fed;
+    const secret = asset.cloud.method === "federated" && f
+      ? (asset.cloud.provider === "azure" ? azureFederated(asset.orgId!, f.tenantId!, f.clientId!) : gcpFederated(asset.orgId!, asset.cloud.accountId, f.provider!, f.serviceAccount!))
+      : getSecret<any>(asset.id);
     if (!secret) return fail("No access stored for this account", "The credentials for this account were removed.", "Connect it again from Integrations.");
     try {
       const r = asset.cloud.provider === "azure" ? await scanAzure(secret as AzureCredentials, asset.cloud.accountId) : await scanGcp(secret as GcpKey);

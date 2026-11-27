@@ -9,7 +9,8 @@
  */
 import type { Finding, ScanResult } from "../types.ts";
 
-export interface AzureCredentials { tenantId: string; clientId: string; clientSecret: string }
+/** With a client secret, or with no secret at all: a signed token from Lucent Shield that the app registration trusts (federated credential). */
+export interface AzureCredentials { tenantId: string; clientId: string; clientSecret?: string; assertion?: () => string }
 type Fetch = (url: string, init?: RequestInit) => Promise<Response>;
 
 export class AzureError extends Error {
@@ -27,7 +28,9 @@ export class Azure {
     private arm = (process.env.LUCENT_AZURE_ENDPOINT ?? "https://management.azure.com").replace(/\/+$/, "")) {}
 
   async signIn(): Promise<void> {
-    const body = new URLSearchParams({ grant_type: "client_credentials", client_id: this.cred.clientId, client_secret: this.cred.clientSecret, scope: "https://management.azure.com/.default" });
+    const body = new URLSearchParams({ grant_type: "client_credentials", client_id: this.cred.clientId, scope: "https://management.azure.com/.default" });
+    if (this.cred.assertion) { body.set("client_assertion_type", "urn:ietf:params:oauth:client-assertion-type:jwt-bearer"); body.set("client_assertion", this.cred.assertion()); }
+    else body.set("client_secret", this.cred.clientSecret ?? "");
     let r: Response;
     try { r = await this.fetcher(`${this.login}/${encodeURIComponent(this.cred.tenantId)}/oauth2/v2.0/token`, { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body: body.toString(), signal: AbortSignal.timeout(20_000) }); }
     catch (e) { throw new AzureError("Network", `Could not reach Microsoft sign-in (${e instanceof Error ? e.message : String(e)}).`, 0); }

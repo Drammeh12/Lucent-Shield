@@ -78,8 +78,8 @@ const CATALOG = [
   { key: "github", name: "GitHub and GitLab", state: "available", how: "Scan any public repository by its address. Private GitHub repositories: the platform admin can set a read-only token. Pull-request fixes are planned." },
   { key: "website", name: "Any website", state: "available", how: "Add the address and prove you own it (DNS record, a file, or a review by our team), then scan and monitor it." },
 
-  { key: "secretless", name: "Azure and Google Cloud without secrets", state: "planned", how: "Connecting through workload identity federation instead of a client secret or key file. Not built yet." },
-  { key: "sdk", name: "SDKs (Node.js, Python, Go, Java)", state: "planned", how: "Application telemetry. Not built yet." },
+  { key: "sdk", name: "SDKs for Node.js and Python", state: "available", how: "Your app tells Detective about failed sign-ins, refused requests and errors. Make a key from the app's card on the Assets page." },
+  { key: "sdk-more", name: "SDKs for Go and Java", state: "planned", how: "The same, for Go and Java applications. Not built yet." },
 ];
 
 export async function integrationRoutes(ctx: Ctx): Promise<boolean> {

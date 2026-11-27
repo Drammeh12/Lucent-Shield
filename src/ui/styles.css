@@ -859,3 +859,4 @@ pre.cmd { background: #04070d; border: 1px solid var(--line); border-radius: 8px
   .ov-search kbd { display: none; }
 }
 .cform textarea { grid-column: 1 / -1; background: var(--panel2); color: var(--text); border: 1px solid var(--line); border-radius: 8px; padding: 9px 10px; font: 12.5px var(--mono); resize: vertical; min-width: 0; }
+.card .appkey { display: block; margin: 6px auto 0; font-size: 12px; }

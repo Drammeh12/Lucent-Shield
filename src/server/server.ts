@@ -23,9 +23,11 @@ import { complianceRoutes } from "./routes/compliance.ts";
 import { departmentRoutes } from "./routes/departments.ts";
 import { cloudRoutes } from "./routes/cloud.ts";
 import { overviewRoutes } from "./routes/overview.ts";
+import { sdkRoutes, sdkPublicRoutes } from "./routes/sdk.ts";
 import { agentRoutes, agentPublicRoutes } from "./routes/agents.ts";
 import { scopeFor } from "./departments.ts";
 import { SOVEREIGN } from "./sovereign.ts";
+import { discovery, jwks } from "./oidc.ts";
 import { incidentHooks } from "./detective.ts";
 import { suggest } from "./healer.ts";
 import { json, clientIp, sameSite, HTTPS, CSP } from "./http.ts";
@@ -78,6 +80,7 @@ async function api(req: IncomingMessage, res: ServerResponse, url: URL): Promise
   if (await publicRoutes(req, res, path, method)) return;
   if (await integrationPublicRoutes(req, res, path, method)) return;
   if (await agentPublicRoutes(req, res, path, method)) return;
+  if (await sdkPublicRoutes(req, res, path, method)) return;
 
   const s = sessionOf(req);
   if (!s) return json(res, 401, { error: "Please log in." });
@@ -95,7 +98,7 @@ async function api(req: IncomingMessage, res: ServerResponse, url: URL): Promise
   // The favicon of a site, fetched server-side so the page can show it under its strict CSP.
   if (path === "/api/favicon" && method === "GET") return favicon(res, url);
 
-  for (const route of [overviewRoutes, healerRoutes, adminRoutes, orgRoutes, ledgerRoutes, integrationRoutes, findingRoutes, incidentRoutes, complianceRoutes, departmentRoutes, cloudRoutes, agentRoutes, assetRoutes]) if (await route(ctx)) return;
+  for (const route of [overviewRoutes, sdkRoutes, healerRoutes, adminRoutes, orgRoutes, ledgerRoutes, integrationRoutes, findingRoutes, incidentRoutes, complianceRoutes, departmentRoutes, cloudRoutes, agentRoutes, assetRoutes]) if (await route(ctx)) return;
   json(res, 404, { error: "Unknown endpoint." });
 }
 
@@ -148,9 +151,13 @@ const server = createServer(async (req, res) => {
   try {
     const url = new URL(req.url ?? "/", "http://x");
     const path = url.pathname;
+    // Lucent Shield as an OpenID Connect issuer, for clouds that trust it instead of a stored secret.
+    if (path === "/.well-known/openid-configuration") { const d = discovery(); return d ? json(res, 200, d, { "Cache-Control": "public, max-age=3600", "Access-Control-Allow-Origin": "*" }) : json(res, 404, { error: "Not an issuer: no public HTTPS address." }); }
+    if (path === "/.well-known/jwks.json") return discovery() ? json(res, 200, jwks(), { "Cache-Control": "public, max-age=3600", "Access-Control-Allow-Origin": "*" }) : json(res, 404, { error: "Not an issuer." });
     if (path === "/.well-known/lucent-signing-key") return json(res, 200, signingKeyBody(), { "Cache-Control": "public, max-age=3600" });
     if (path.startsWith("/api/")) return await api(req, res, url);
     if (path === "/agent/lucent-agent.mjs" || path === "/agent/kubernetes.yaml") { await agentPublicRoutes(req, res, path, req.method ?? "GET"); return; }
+    if (path.startsWith("/sdk/")) { if (!(await sdkPublicRoutes(req, res, path, req.method ?? "GET"))) json(res, 404, { error: "not found" }); return; }
     if (PAGES[path]) return serveStatic(res, "/" + PAGES[path]);
     return serveStatic(res, path);
   } catch (err) {

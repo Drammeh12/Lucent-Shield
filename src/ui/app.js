@@ -699,6 +699,7 @@
       <div class="state">${STATE_LABEL[a.shield]}</div>
       ${pills ? `<div class="counts">${pills}</div>` : ""}
       ${a.lastScanAt ? `<div class="scanned">scanned ${timeAgo(a.lastScanAt)}</div>` : ""}
+      ${(a.kind === "web" || a.kind === "repo") && can("assets.write") ? `<button class="linkbtn appkey" data-act="appkey" type="button" title="Let your app report sign-ins and errors to Detective">Connect your app (SDK)</button>` : ""}
       <div class="actions">${!can("assets.write") || a.kind === "host" ? "" : unverified ? `<button data-act="verify">Verify ownership</button>` : `<button data-act="scan">Scan now</button>`}${a.lastScanAt ? `<button data-act="view">Report</button>` : ""}</div>
     </div>`;
   }
@@ -722,7 +723,32 @@
       if (act === "scan") scanAsset(id);
       else if (act === "verify") { const a = ASSETS.find((x) => x.id === id); if (a) openVerify(a, () => renderView()); }
       else if (act === "view") openReport(id); else if (act === "del") removeAsset(id); else if (act === "mon") toggleMonitor(id);
+      else if (act === "appkey") openAppKey(id);
     };
+  }
+
+  /** A key for the SDK, shown once, with what to put in the app. */
+  async function openAppKey(id) {
+    const a = ASSETS.find((x) => x.id === id); if (!a) return;
+    let cur = {}; try { cur = await api(`/api/v1/assets/${id}/app-key`); } catch {}
+    const d = drawer(`<h2>Connect ${esc(a.name)} to Detective</h2>
+      <p>The Lucent Shield SDK runs inside your app and reports failed and successful sign-ins, refused requests and errors every 30 seconds. Detective then spots password guessing, account takeovers, people probing pages they should not open, and error spikes after a deployment.</p>
+      <p class="faint small">It never sends request bodies, headers, cookies or query strings, and user names are hashed before they leave your server.${cur.exists ? ` A key already exists${cur.lastUsedAt ? `, last used ${timeAgo(cur.lastUsedAt)}` : ", not used yet"}: making a new one stops the old one.` : ""}</p>
+      <div class="arow2"><button class="btn small" id="mkKey" type="button">${cur.exists ? "Make a new key" : "Make a key"}</button>${cur.exists ? `<button class="ghost small" id="rmKey" type="button">Delete the key</button>` : ""}</div>
+      <div id="keyOut"></div>`);
+    d.querySelector("#mkKey").onclick = async () => {
+      try {
+        const r = await api(`/api/v1/assets/${id}/app-key`, { method: "POST" });
+        d.querySelector("#keyOut").innerHTML = `<div class="pnl verdict">${ic("key", 18)}<div><b>Copy this key now.</b> It is shown only once. Put it in your app's environment as LUCENT_APP_KEY.</div></div>
+          <pre class="cmd" id="kKey">${esc(r.key)}</pre><button class="ghost small" data-copy="kKey" type="button">Copy</button>
+          <h3 class="fh3">Node.js</h3><pre class="cmd" id="kNode">${esc(r.node)}</pre><button class="ghost small" data-copy="kNode" type="button">Copy</button>
+          <h3 class="fh3">Python</h3><pre class="cmd" id="kPy">${esc(r.python)}</pre><button class="ghost small" data-copy="kPy" type="button">Copy</button>`;
+        d.querySelector("#mkKey").remove();
+        d.querySelectorAll("[data-copy]").forEach((b) => { b.onclick = async () => { try { await navigator.clipboard.writeText(d.querySelector("#" + b.dataset.copy).textContent); b.textContent = "Copied"; } catch { b.textContent = "Select and copy"; } }; });
+      } catch (ex) { alert(ex.message); }
+    };
+    const rm = d.querySelector("#rmKey");
+    if (rm) rm.onclick = async () => { if (!confirm("Delete the key? The app stops reporting until you make a new one.")) return; try { await api(`/api/v1/assets/${id}/app-key`, { method: "DELETE" }); d.close(); } catch (ex) { alert(ex.message); } };
   }
 
   function cardEl(id) { return document.querySelector(`.card[data-id="${id}"]`); }

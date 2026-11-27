@@ -170,6 +170,26 @@ Checks: root user MFA and access keys, password policy, console users without MF
 
 Azure checks (Resource Manager, GET only): network security groups open to the internet (all ports, or admin and database ports), storage accounts allowing public blobs, plain HTTP or old TLS, SQL servers open to every address or to all of Azure, key vaults without purge protection, more than three subscription Owners, no Defender plan, the activity log not exported. Google Cloud checks: project roles granted to everyone, service accounts with Owner or Editor, personal email owners, Data Access logs off, firewall rules open to the internet, public buckets, buckets without public access prevention or with ACLs, user-managed keys older than 90 days, Cloud SQL open to every address or without SSL. Checks the access may not make are listed as not checked.
 
+## Clouds without secrets (workload identity federation)
+
+When `LUCENT_PUBLIC_URL` is HTTPS, Lucent Shield publishes `/.well-known/openid-configuration` and `/.well-known/jwks.json` and signs ten-minute RS256 tokens with `sub: lucent:org:<organisation id>`.
+
+| Method and path | Permission | What it does |
+|---|---|---|
+| `GET /api/v1/cloud/federation` | assets.write | Whether it is available, the issuer, this organisation's subject, and the Azure audience (`api://AzureADTokenExchange`) |
+| `POST /api/v1/cloud/azure` with `federated: true` | assets.write | `{tenantId, clientId, subscriptionId?}`: the app registration has a federated credential for the issuer and subject. Signs in with `client_assertion`; nothing secret is stored |
+| `POST /api/v1/cloud/gcp` with `federated: true` | assets.write | `{projectId, provider, serviceAccount}`: a workload identity pool's OIDC provider trusts the issuer; the subject may impersonate the read-only service account. Exchanges the token at `sts.googleapis.com`, then `generateAccessToken` for one hour |
+
+## Application SDKs
+
+| Method and path | Who | What it does |
+|---|---|---|
+| `POST /api/v1/assets/:id/app-key` | assets.write | A key for a website or repository's app (`lsk_…`), shown once, stored as a hash; replaces any earlier key. `GET` says whether one exists and when it was last used; `DELETE` removes it |
+| `POST /api/v1/sdk/events` | the SDK (`Authorization: Bearer lsk_…`) | A summary: counts of failed and successful sign-ins, refused requests and errors, the busiest addresses (with hashed account counts), up to 5 error kinds and 10 samples (path without query). At most 12 a minute per app |
+| `GET /sdk/lucent-shield.mjs`, `GET /sdk/lucent_shield.py` | anyone | The SDKs (Node.js 18+, Python 3.8+), one file each, no packages |
+
+Detective opens an incident for 20 or more failed sign-ins, or 10 from one address, or one address trying 5 or more accounts (high when a sign-in then succeeds from it); for 30 refused requests, or 15 from one address; for 25 or more errors (high from 100, linked to a deployment in the 2 hours before).
+
 ## Servers (Docker agent)
 
 | Method and path | Who | What it does |

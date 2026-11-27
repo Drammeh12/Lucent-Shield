@@ -2,7 +2,7 @@
 
 This guide is for an organisation that wants Lucent Shield inside its own data centre or private cloud: a bank, a government agency, a telecom. Its data stays on its own disks, it holds its own keys, and the installation does not call services outside its control.
 
-It describes what works today in version 0.29. Where something is not built yet, it says so.
+It describes what works today in version 0.30. Where something is not built yet, it says so.
 
 ## What you get
 
@@ -19,6 +19,7 @@ Read this before you promise anything to your own security team.
 - **No hardware security module or cloud key-management integration.** Keys come from environment variables or files (see *Keys*). You can feed the variables from your own secret store, but Lucent Shield does not talk to an HSM itself.
 - **No key rotation.** Changing the ledger key today means the old checkpoints can no longer be checked with the new key. Export the ledger before any change.
 - **No offline vulnerability database is shipped.** In sovereign mode, dependencies are checked against published advisories only if you provide a mirror (see *Dependency advisories*). Otherwise each report says the check did not run.
+- **Clouds without secrets need a public address.** Azure and Google Cloud must reach Lucent Shield's published key, so an installation that is not reachable from the internet connects them with a read-only key instead.
 - **No single sign-on with your identity provider** (Active Directory, Entra ID, Okta). People sign in with an email, a password and an authenticator app. SAML and OIDC are planned.
 - **No automatic updates.** You install new versions yourself, which is what most sovereign installations want anyway.
 - **No email verification.** Lucent Shield does not send email. With sign-ups closed, only invited addresses can create accounts, but whoever signs up first with an invited address gets that account. Invite people when they are ready to sign up, and check the member list afterwards.
@@ -41,16 +42,16 @@ On a machine with internet access:
 git clone https://github.com/Drammeh12/Lucent-Shield
 cd Lucent-Shield
 git checkout <the commit you reviewed and approved>
-docker build -t lucent-shield:0.29.0 .
-docker save lucent-shield:0.29.0 | gzip > lucent-shield-0.29.0.tar.gz
-sha256sum lucent-shield-0.29.0.tar.gz > lucent-shield-0.29.0.tar.gz.sha256
+docker build -t lucent-shield:0.30.0 .
+docker save lucent-shield:0.30.0 | gzip > lucent-shield-0.30.0.tar.gz
+sha256sum lucent-shield-0.30.0.tar.gz > lucent-shield-0.30.0.tar.gz.sha256
 ```
 
 Carry both files in through your normal transfer process, then on the server:
 
 ```bash
-sha256sum -c lucent-shield-0.29.0.tar.gz.sha256
-gunzip -c lucent-shield-0.29.0.tar.gz | docker load
+sha256sum -c lucent-shield-0.30.0.tar.gz.sha256
+gunzip -c lucent-shield-0.30.0.tar.gz | docker load
 ```
 
 ## Run it
@@ -68,7 +69,7 @@ docker run -d --name lucent-shield --restart unless-stopped \
   -e LUCENT_SIGNUPS=closed \
   -e LUCENT_LIMITS=off \
   -e LUCENT_ALLOW_INTERNAL=1 \
-  lucent-shield:0.29.0
+  lucent-shield:0.30.0
 ```
 
 What each setting is for:

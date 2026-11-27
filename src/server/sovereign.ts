@@ -11,6 +11,7 @@
  * LUCENT_ALERT_WEBHOOK). outbound() lists all of it for the administrator.
  */
 import { osvBase } from "../scanners/dependencies.ts";
+import { store } from "./store.ts";
 
 export const SOVEREIGN = (process.env.LUCENT_SOVEREIGN ?? "").trim() === "1";
 
@@ -30,6 +31,7 @@ export function outbound(): Outbound[] {
     { name: "Bash Cloud", destination: bc ? host(bc) : "none", purpose: "Single sign-on, deployment events, approved repairs", state: bc ? "on" : "off", outside: !!bc },
     { name: "Alert webhook", destination: hook ? host(hook) : "none", purpose: "Alerts sent to Slack, Discord or your own endpoint", state: hook ? "on" : "off", outside: !!hook },
     { name: "Private GitHub repositories", destination: github ? "github.com" : "none", purpose: "The platform admin's token for cloning private repositories", state: github ? "on" : "off", outside: github },
+    { name: "Cloud accounts", destination: "AWS APIs (*.amazonaws.com)", purpose: "Read-only review of the AWS accounts your members connect, with their own read-only keys", state: store.list().some((a) => a.kind === "cloud") ? "on" : "off", outside: true },
     { name: "Assessment targets", destination: "the sites and repositories your members add", purpose: "Read-only assessments of assets you own", state: "on", outside: false },
   ];
 }

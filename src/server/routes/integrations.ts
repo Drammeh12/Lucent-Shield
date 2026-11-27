@@ -10,7 +10,7 @@ import { scanOptionsFor } from "../access.ts";
 import { summary } from "../monitor.ts";
 import { runScan } from "../../engine.ts";
 import { signal } from "../detective.ts";
-import { audit, need, orgWide, type Ctx } from "./ctx.ts";
+import { audit, need, orgWide, sees, type Ctx } from "./ctx.ts";
 
 const eventLimit = limiter(600, 60_000);
 /** What Bash Cloud may send. Anything else is stored and ignored. */
@@ -77,10 +77,11 @@ export function applyPending(userId: string): number {
 const CATALOG = [
   { key: "github", name: "GitHub and GitLab", state: "available", how: "Scan any public repository by its address. Private GitHub repositories: the platform admin can set a read-only token. Pull-request fixes are planned." },
   { key: "website", name: "Any website", state: "available", how: "Add the address and prove you own it (DNS record, a file, or a review by our team), then scan and monitor it." },
-  { key: "aws", name: "Amazon Web Services", state: "planned", how: "Read-only IAM role for cloud resource discovery. Not built yet." },
+
   { key: "azure", name: "Microsoft Azure", state: "planned", how: "Read-only workload identity. Not built yet." },
   { key: "gcp", name: "Google Cloud", state: "planned", how: "Read-only service account. Not built yet." },
-  { key: "kubernetes", name: "Kubernetes and Docker agent", state: "planned", how: "A restricted agent inside your cluster. Not built yet." },
+  { key: "aws-role", name: "AWS without access keys", state: "planned", how: "Connecting through an IAM role Lucent Shield assumes, instead of a stored key. Not built yet." },
+  { key: "kubernetes", name: "Kubernetes", state: "planned", how: "A restricted agent inside your cluster. Not built yet. Docker servers are supported now." },
   { key: "sdk", name: "SDKs (Node.js, Python, Go, Java)", state: "planned", how: "Application telemetry. Not built yet." },
 ];
 
@@ -100,6 +101,8 @@ export async function integrationRoutes(ctx: Ctx): Promise<boolean> {
         lastEventAt: bc.lastEventAt,
         ...(admin ? { admin: { url: bc.url, keySource: bc.keySource, keyFetchedAt: bc.keyFetchedAt, lastError: bc.lastError, lastSsoAt: bc.lastSsoAt, recentEvents: bc.recentEvents } } : {}),
       },
+      clouds: store.list(org.id).filter((a) => a.kind === "cloud" && sees(ctx, a.id)).map((a) => ({ id: a.id, name: a.name, accountId: a.cloud?.accountId, keyHint: a.cloud?.keyHint, regions: a.cloud?.regions ?? [], lastScanAt: a.lastScanAt, shield: a.shield, counts: a.counts })),
+      servers: store.list(org.id).filter((a) => a.kind === "host" && sees(ctx, a.id)).map((a) => ({ id: a.id, name: a.name, hostname: a.host?.hostname, docker: a.host?.docker, os: a.host?.os, agentVersion: a.host?.agentVersion, lastReportAt: a.host?.lastReportAt ?? null, silentSince: a.host?.silentSince ?? null, containers: a.host?.containers.length ?? 0, shield: a.shield, counts: a.counts })),
       others: CATALOG,
     });
     return true;

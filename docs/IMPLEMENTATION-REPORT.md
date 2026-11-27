@@ -1,6 +1,20 @@
-# Implementation report: Lucent Shield 0.25 and Bash Cloud
+# Implementation report: Lucent Shield 0.26 and Bash Cloud
 
 Stage 1 of the Master Product Architecture directive: **foundation and the Bash Cloud link**, chosen by the founder from three options. Database: SQLite now, PostgreSQL-ready. Two-step login: stays compulsory for everyone.
+
+## Stage 7 (0.26): AWS accounts and servers with Docker
+
+- **AWS, read-only.** An owner creates an IAM user with only the SecurityAudit policy and pastes its key. Lucent Shield asks AWS whose key it is, refuses root keys, and reviews: the root user's MFA and access keys, the password policy, console users without MFA, access keys older than 90 days, security groups open to the internet (all traffic, or SSH, Remote Desktop, databases and other admin ports) in every enabled region, default disk encryption, public buckets (by policy or access list), buckets without Block Public Access, and a multi-region CloudTrail trail. A check the key cannot make is reported as not checked.
+- **Written without the AWS SDK**: request signing (Signature Version 4) checked against two cases of AWS's own published test suite, a small XML reader, and one client for the query, JSON and S3 APIs. Every request is signed for the region it goes to, and the tests confirm only read calls are made.
+- **Keys kept safely**: AES-256-GCM, bound to the asset, in their own table, with the encryption key outside the database (`LUCENT_SECRETS_KEY` or `secrets.key`). Never sent back to the browser, written to the ledger or put in reports. Replacing a key only works with one for the same account.
+- **The Docker agent**: one file, Node.js 18+, no packages, served by Lucent Shield at `/agent/lucent-agent.mjs`. It reads the Docker Engine API (over the socket or a read-only socket proxy) and reports host, Docker and container settings every five minutes. It never sends environment variables, files or logs, and refuses to send its token over plain HTTP except to localhost.
+- **12 container checks run on the server**: privileged containers, the Docker socket inside a container, the server's processes or network shared, powerful capabilities, disabled seccomp or AppArmor, writable system folders, databases or the Docker API published on every interface, root users, images more than a year old, restart loops, and Docker running without seccomp. The agent's own socket access is explained as information, not flagged as an attack.
+- **Tokens** are shown once, stored only as a SHA-256 hash, and can be replaced at once. A server whose agent goes quiet for three intervals raises one alert, and a ledger entry, until it reports again.
+- **Everything else works on them**: findings tracking, Detective (new serious findings), departments, compliance (new evidence check for cloud and server settings, mapped to ISO A.8.9, SOC 2 CC7.1 and NIST PR.PS-01), reports with their own methods section, and the sovereign "where this installation connects" list.
+- **Integrations page**: connect AWS (with the three steps to create a read-only key), add a server (commands with the token, shown once), each account and server with its state.
+- Files: `src/scanners/aws.ts`, `src/server/agents.ts`, `secrets.ts`, `assess.ts`, `routes/cloud.ts`, `routes/agents.ts`, `agent/lucent-agent.mjs`, migration 9.
+- Tests: **98 of 98** (`test/cloud.test.ts`: AWS's signing test cases, a stand-in AWS answering like the real APIs, every check, refused root keys, the key never shown or stored in clear, regions, isolation; `test/agent.test.ts`: every container check, the real agent program against a stand-in Docker Engine, no secrets kept, junk reports cleaned, silent agents, token replacement). Detection benchmark unchanged.
+- Not tested against a real AWS account or a real Docker Engine in this environment: both were stand-ins built from the published API formats. Try it on a real account and server before telling customers it is proven.
 
 ## Stage 6 (0.25): departments, delegated administration, own-server installations
 

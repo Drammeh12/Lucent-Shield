@@ -1,0 +1,27 @@
+// One way to assess any asset: the engine for code, sites and artifacts; the
+// cloud provider's read-only API, with the access stored for it, for cloud accounts.
+import { runScan, VERSION } from "../engine.ts";
+import { scanAws, AwsError, type AwsCredentials } from "../scanners/aws.ts";
+import { scanOptionsFor } from "./access.ts";
+import { getSecret } from "./secrets.ts";
+import { store, type Asset } from "./store.ts";
+import type { ScanResult } from "../types.ts";
+
+export async function assess(asset: Asset, userId?: string): Promise<ScanResult> {
+  if (asset.kind !== "cloud") return runScan(asset.kind, asset.target, scanOptionsFor(userId ?? asset.ownerId));
+  const now = new Date().toISOString();
+  const fail = (title: string, detail: string, remediation: string): ScanResult => ({ tool: "Lucent Shield", version: VERSION, target: asset.target, mode: "cloud", startedAt: now, finishedAt: now, filesScanned: 0, findings: [{ rule: "scan.failed", severity: "info", category: "cloud", title, detail, remediation }] });
+  const cred = getSecret<AwsCredentials>(asset.id);
+  if (!cred) return fail("No access stored for this account", "The access key for this account was removed.", "Connect the account again from Integrations.");
+  try {
+    const r = await scanAws(cred, { regions: asset.cloud?.regions });
+    // The account behind the key must still be the one that was connected.
+    if (asset.cloud && r.target !== `aws:${asset.cloud.accountId}`) return fail("The access key now belongs to another account", `It answers for ${r.target}, not ${asset.target}.`, "Connect the account again with a key that belongs to it.");
+    store.updateAsset(asset.id, (a) => { if (a.cloud) a.cloud.inventory = r.inventory; });
+    const { inventory, ...result } = r;
+    return { ...result, version: VERSION };
+  } catch (e) {
+    if (e instanceof AwsError && /InvalidClientTokenId|SignatureDoesNotMatch|ExpiredToken|AccessDenied/.test(e.code)) return fail("AWS refused the access key", `AWS answered: ${e.message}`, "The key may have been deleted, deactivated or rotated. Connect the account again with a working read-only key.");
+    return fail("The assessment could not finish", e instanceof Error ? e.message : String(e), "Assess again later.");
+  }
+}

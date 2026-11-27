@@ -17,9 +17,9 @@ import { countBySeverity, type Finding, type ScanResult } from "./types.ts";
 import { isBlockedHost } from "./scanners/web.ts";
 const pexec = promisify(execFile);
 
-export const VERSION = "0.25.0";
+export const VERSION = "0.26.0";
 
-export type AssetKind = "repo" | "web" | "artifact";
+export type AssetKind = "repo" | "web" | "artifact" | "cloud" | "host";
 export type Shield = "secure" | "at_risk" | "exposed" | "scanning" | "new";
 
 /** Green when clean, amber on medium/low, red (exposed) on critical/high. */
@@ -110,6 +110,9 @@ export async function runScan(kind: AssetKind, target: string, opts: RunOptions 
 
 async function runScanInner(kind: AssetKind, target: string, opts: RunOptions): Promise<ScanResult> {
   const startedAt = new Date().toISOString();
+  // Cloud accounts are assessed with their stored access (server/assess.ts); servers report through their agent.
+  if (kind === "cloud" || kind === "host") return { tool: "Lucent Shield", version: VERSION, target, mode: kind, startedAt, finishedAt: startedAt, filesScanned: 0,
+    findings: [note("scan.not-direct", "Assessed another way", kind === "cloud" ? "Cloud accounts are assessed with the access stored for them." : "Servers report through the Lucent Shield agent.", "Nothing to do.")] };
   let findings: Finding[] = [];
   let filesScanned = 0;
 

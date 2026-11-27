@@ -12,7 +12,7 @@ export const SEVERITY_RANK: Record<Severity, number> = {
   info: 4,
 };
 
-export type Category = "secret" | "dependency" | "code" | "web" | "forensic";
+export type Category = "secret" | "dependency" | "code" | "web" | "forensic" | "cloud" | "container";
 
 export interface Finding {
   /** Stable short id for the rule that produced this, e.g. "secret.aws-key". */
@@ -35,7 +35,7 @@ export interface ScanResult {
   tool: string;
   version: string;
   target: string;
-  mode: "repo" | "web";
+  mode: "repo" | "web" | "cloud" | "host";
   startedAt: string;
   finishedAt: string;
   filesScanned: number;

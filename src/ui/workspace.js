@@ -123,6 +123,7 @@ window.LucentWorkspace = function (h) {
     "member.invited": "Member invited", "member.joined": "Member joined", "member.removed": "Member removed", "member.left": "Member left", "member.role-changed": "Role changed", "member.invite-cancelled": "Invitation cancelled", "member.invite-declined": "Invitation declined",
     "plan.changed": "Plan changed", "ledger.verified": "Ledger checked", "ledger.exported": "Ledger exported", "ledger.started": "Ledger started", "data.imported": "Data moved into the database",
     "department.created": "Department created", "department.renamed": "Department renamed", "department.deleted": "Department deleted", "department.member-added": "Added to a department", "department.member-removed": "Removed from a department", "department.lead-named": "Department lead named", "asset.department-changed": "Asset moved to a department", "member.limited-to-departments": "Member limited to departments", "member.limit-lifted": "Member given whole access",
+    "cloud.connected": "Cloud account connected", "cloud.key-replaced": "Cloud access key replaced", "cloud.regions-changed": "Cloud regions changed", "agent.created": "Server added", "agent.token-replaced": "Agent token replaced", "agent.first-report": "First report from an agent", "agent.silent": "Agent stopped reporting", "agent.reporting-again": "Agent reporting again",
     "compliance.exported": "Compliance evidence exported", "compliance.attested": "Compliance statement made", "compliance.not_applicable": "Control marked not applicable", "compliance.withdrawn": "Compliance statement withdrawn",
     "remediation.proposed": "Repair proposed", "remediation.approved": "Repair approved", "remediation.succeeded": "Repair done", "remediation.failed": "Repair failed", "remediation.rejected": "Repair rejected", "remediation.cancelled": "Repair cancelled", "remediation.blocked": "Repair blocked",
     "automation.org-off": "Repairs stopped (emergency switch)", "automation.org-on": "Repairs allowed again", "automation.policy-changed": "Repair policy changed", "automation.global-off": "All repairs stopped by the platform admin", "automation.global-on": "Repairs allowed again by the platform admin",
@@ -171,7 +172,7 @@ window.LucentWorkspace = function (h) {
 
   /* ---------------- integrations ---------------- */
   const STATE = { connected: ["secure", "Connected"], available: ["secure", "Available"], error: ["exposed", "Not working"], "not-configured": ["at_risk", "Not set up"], planned: ["new", "Planned"] };
-  async function integrationsView(el) {
+  async function integrationsView(el, ctx) {
     el.innerHTML = `<div class="empty">Loading…</div>`;
     let d;
     try { d = await api("/api/v1/integrations"); } catch (ex) { el.innerHTML = `<div class="empty">${esc(ex.message)}</div>`; return; }
@@ -187,7 +188,109 @@ window.LucentWorkspace = function (h) {
           ${b.admin.lastError ? `<p class="err">${esc(b.admin.lastError)}</p>` : ""}
           ${b.admin.recentEvents.length ? `<div class="adm-table"><table><thead><tr><th>Received</th><th>Type</th><th>Status</th></tr></thead><tbody>${b.admin.recentEvents.map((e) => `<tr><td>${timeAgo(e.receivedAt)}</td><td>${esc(e.type)}</td><td>${esc(e.status)}</td></tr>`).join("")}</tbody></table></div>` : ""}</details>` : ""}
       </div>
+      ${cloudPanel(d, ctx)}
+      ${serversPanel(d, ctx)}
       <div class="intg-grid">${d.others.map((o) => `<div class="pnl intg"><div class="ph"><h3>${esc(o.name)}</h3>${tag(o.state)}</div><p>${esc(o.how)}</p></div>`).join("")}</div>`;
+    wireCloud(el, ctx, () => integrationsView(el, ctx));
+  }
+
+  const SHIELD_TAG = { secure: ["secure", "No serious problems"], at_risk: ["at_risk", "Needs attention"], exposed: ["exposed", "Serious problems"], new: ["new", "Not assessed yet"] };
+  const shieldTag = (s) => `<span class="tag ${(SHIELD_TAG[s] || SHIELD_TAG.new)[0]}">${(SHIELD_TAG[s] || SHIELD_TAG.new)[1]}</span>`;
+  const deptSelect = (ctx) => ctx?.depts?.forAssets?.length ? `<select name="departmentId" aria-label="Department">${ctx.depts.limited ? "" : `<option value="">No department</option>`}${ctx.depts.forAssets.map((x) => `<option value="${esc(x.id)}">${esc(x.name)}</option>`).join("")}</select>` : "";
+
+  function cloudPanel(d, ctx) {
+    const write = ctx.perms.includes("assets.write");
+    return `<div class="pnl adm-block intg"><div class="ph"><h3>${ic("globe", 16)} Amazon Web Services</h3>${d.clouds.length ? `<span class="tag secure">${d.clouds.length} connected</span>` : `<span class="tag secure">Available</span>`}</div>
+      <p>Lucent Shield reviews an AWS account's security settings with a read-only key: the root user, people without MFA, old keys, network rules open to the internet, public storage buckets, audit logging and disk encryption. It only reads; it never changes anything.</p>
+      ${d.clouds.length ? `<div class="adm-table"><table><thead><tr><th>Account</th><th>Key</th><th>Regions</th><th>Last assessed</th><th>State</th><th></th></tr></thead><tbody>${d.clouds.map((c) => `<tr data-cid="${esc(c.id)}"><td><b>${esc(c.name)}</b><div class="sub mono">${esc(c.accountId || "")}</div></td><td class="mono">${esc(c.keyHint || "")}</td><td>${c.regions.length ? esc(c.regions.join(", ")) : "All enabled"}</td><td>${c.lastScanAt ? timeAgo(c.lastScanAt) : "Not yet"}</td><td>${shieldTag(c.shield)}</td>
+        <td>${write ? `<button class="linkbtn" data-cscan type="button">Assess now</button><button class="linkbtn" data-ckey type="button">Replace key</button>` : ""}</td></tr>`).join("")}</tbody></table></div>` : ""}
+      ${write ? `<details class="adv" ${d.clouds.length ? "" : "open"}><summary>Connect ${d.clouds.length ? "another" : "an"} AWS account</summary>
+        <ol class="steps-small">
+          <li>In the AWS console, open IAM, Users, and create a user named <b>lucent-shield-audit</b> without console access.</li>
+          <li>Attach only the AWS managed policy <b>SecurityAudit</b>. It can read settings and nothing else.</li>
+          <li>Open the user, Security credentials, Create access key, and choose "Application running outside AWS". Copy both parts.</li>
+        </ol>
+        <form id="awsForm" class="cform">
+          <input name="name" maxlength="100" placeholder="Name, e.g. Production" aria-label="Name">
+          <input name="accessKeyId" required maxlength="128" placeholder="Access key ID (AKIA…)" aria-label="Access key ID" autocomplete="off" spellcheck="false">
+          <input name="secretAccessKey" required type="password" maxlength="128" placeholder="Secret access key" aria-label="Secret access key" autocomplete="new-password">
+          <input name="regions" maxlength="400" placeholder="Regions (optional, e.g. eu-west-2, us-east-1)" aria-label="Regions">
+          ${deptSelect(ctx)}
+          <label class="agree"><input type="checkbox" name="authorized"><span>This AWS account is ours (or I am allowed to review it), and I permit Lucent Shield to read its security settings with this key, now and on a schedule if monitored. This permission is recorded.</span></label>
+          <button class="btn small" type="submit">Connect and assess</button><div class="err" id="awsErr" role="alert"></div>
+        </form>
+        <p class="adm-note">The key is encrypted before it is stored, never shown again, and used only for read-only calls. Root user keys are refused. Delete the account's card to remove the key.</p>
+      </details>` : ""}
+    </div>`;
+  }
+
+  function serversPanel(d, ctx) {
+    const write = ctx.perms.includes("assets.write");
+    const state = (x) => x.silentSince ? `<span class="tag exposed">Silent since ${timeAgo(x.silentSince)}</span>` : x.lastReportAt ? `<span class="tag secure">Reporting</span>` : `<span class="tag at_risk">Waiting for the agent</span>`;
+    return `<div class="pnl adm-block intg"><div class="ph"><h3>${ic("server", 16)} Servers with Docker</h3>${d.servers.length ? `<span class="tag secure">${d.servers.length} added</span>` : `<span class="tag secure">Available</span>`}</div>
+      <p>A small agent on your server reads how Docker is set up and reports every few minutes. Lucent Shield checks each container for risky settings: privileged mode, the Docker socket inside a container, databases published to the internet, root users, old images. The agent only reads, and never sends environment variables, files or logs.</p>
+      ${d.servers.length ? `<div class="adm-table"><table><thead><tr><th>Server</th><th>Docker</th><th>Containers</th><th>Last report</th><th>Agent</th><th>State</th><th></th></tr></thead><tbody>${d.servers.map((x) => `<tr data-sid="${esc(x.id)}"><td><b>${esc(x.name)}</b>${x.hostname ? `<div class="sub mono">${esc(x.hostname)}</div>` : ""}</td><td>${esc(x.docker || "")}</td><td>${x.containers}</td><td>${x.lastReportAt ? timeAgo(x.lastReportAt) : "None yet"}</td><td>${state(x)}</td><td>${x.lastReportAt ? shieldTag(x.shield) : ""}</td>
+        <td>${write ? `<button class="linkbtn" data-stoken type="button">New token</button>` : ""}</td></tr>`).join("")}</tbody></table></div>` : ""}
+      ${write ? `<details class="adv" ${d.servers.length ? "" : "open"}><summary>Add a server</summary>
+        <form id="srvForm" class="cform">
+          <input name="name" required maxlength="100" placeholder="Server name, e.g. lagos-web-1" aria-label="Server name">
+          ${deptSelect(ctx)}
+          <label class="agree"><input type="checkbox" name="authorized"><span>This server is ours (or I am allowed to review it), and I permit Lucent Shield to receive reports about its containers from the agent for as long as it runs. This permission is recorded.</span></label>
+          <button class="btn small" type="submit">Add and show the commands</button><div class="err" id="srvErr" role="alert"></div>
+        </form></details>` : ""}
+    </div>`;
+  }
+
+  /** The token and commands, shown once. */
+  function showAgentCommands(title, r) {
+    const dr = h.drawer(`<h2>${esc(title)}</h2>
+      <div class="pnl verdict">${ic("key", 18)}<div><b>Copy this now.</b> The token is shown only once. Anyone with it can send reports for this server, so treat it like a password.</div></div>
+      <h3 class="fh3">With Docker (recommended)</h3><pre class="cmd" id="cmdDocker">${esc(r.run.docker)}</pre><button class="ghost small" data-copy="cmdDocker" type="button">Copy</button>
+      <h3 class="fh3">Or with Node.js 18+ directly</h3><pre class="cmd" id="cmdNode">${esc(r.run.node)}</pre><button class="ghost small" data-copy="cmdNode" type="button">Copy</button>
+      <p class="faint small">The agent reads Docker through its socket, which is as powerful as administrator rights on the server, even read-only. To limit it, run a read-only Docker socket proxy that allows only listing containers, images, version and info, and set DOCKER_HOST=tcp://proxy:2375 for the agent. It reports every ${Math.round((r.intervalSec || 300) / 60)} minutes; the server appears here after its first report.</p>`);
+    dr.querySelectorAll("[data-copy]").forEach((b) => { b.onclick = async () => { try { await navigator.clipboard.writeText(dr.querySelector("#" + b.dataset.copy).textContent); b.textContent = "Copied"; } catch { b.textContent = "Select and copy"; } }; });
+  }
+
+  function wireCloud(el, ctx, reload) {
+    const val = (f, n) => (f.querySelector(`[name=${n}]`)?.value || "").trim();
+    const aws = el.querySelector("#awsForm");
+    if (aws) aws.onsubmit = async (e) => {
+      e.preventDefault();
+      const err = el.querySelector("#awsErr"), btn = aws.querySelector("button[type=submit]");
+      err.textContent = ""; btn.disabled = true; btn.textContent = "Checking the key…";
+      try {
+        const a = (await api("/api/v1/cloud/aws", { method: "POST", body: { name: val(aws, "name"), accessKeyId: val(aws, "accessKeyId"), secretAccessKey: aws.secretAccessKey.value.trim(), regions: val(aws, "regions"), departmentId: val(aws, "departmentId") || null, authorized: aws.authorized.checked } })).asset;
+        aws.secretAccessKey.value = "";
+        btn.textContent = "Assessing the account…";
+        try { await api(`/api/assets/${a.id}/scan`, { method: "POST", body: { authorized: true } }); } catch (ex) { alert(ex.message); }
+        reload();
+      } catch (ex) { err.textContent = ex.message; btn.disabled = false; btn.textContent = "Connect and assess"; }
+    };
+    el.querySelectorAll("[data-cscan]").forEach((b) => { b.onclick = async () => {
+      if (!confirm("Assess this AWS account now with its read-only key? This permission is recorded.")) return;
+      b.disabled = true; b.textContent = "Assessing…";
+      try { await api(`/api/assets/${b.closest("tr").dataset.cid}/scan`, { method: "POST", body: { authorized: true } }); } catch (ex) { alert(ex.message); }
+      reload();
+    }; });
+    el.querySelectorAll("[data-ckey]").forEach((b) => { b.onclick = async () => {
+      const id = b.closest("tr").dataset.cid;
+      const ok = await confirmBox({ title: "Replace the access key", body: `<p>Use a new read-only key for the same AWS account. The old one is forgotten; deactivate it in AWS afterwards.</p><label class="lf">Access key ID<input id="rkId" autocomplete="off" spellcheck="false"></label><label class="lf">Secret access key<input id="rkSecret" type="password" autocomplete="new-password"></label>`, go: "Replace" });
+      if (!ok) return;
+      try { await api(`/api/v1/cloud/${id}/credentials`, { method: "POST", body: { accessKeyId: document.getElementById("rkId")?.value.trim(), secretAccessKey: document.getElementById("rkSecret")?.value.trim() } }); reload(); } catch (ex) { alert(ex.message); }
+    }; });
+    const srv = el.querySelector("#srvForm");
+    if (srv) srv.onsubmit = async (e) => {
+      e.preventDefault();
+      const err = el.querySelector("#srvErr"); err.textContent = "";
+      try {
+        const r = await api("/api/v1/agents", { method: "POST", body: { name: val(srv, "name"), departmentId: val(srv, "departmentId") || null, authorized: srv.authorized.checked } });
+        reload(); showAgentCommands(`Install the agent on ${r.asset.name}`, r);
+      } catch (ex) { err.textContent = ex.message; if (ex.code === "plan_limit") h.openPlans(); }
+    };
+    el.querySelectorAll("[data-stoken]").forEach((b) => { b.onclick = async () => {
+      if (!confirm("Make a new token for this server? The old one stops working at once, so restart the agent with the new one.")) return;
+      try { const r = await api(`/api/v1/agents/${b.closest("tr").dataset.sid}/token`, { method: "POST" }); showAgentCommands("New token", r); } catch (ex) { alert(ex.message); }
+    }; });
   }
 
   /* ---------------- Bash Cloud sign-on and "protect your application" ---------------- */

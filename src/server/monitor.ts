@@ -8,7 +8,9 @@ import { store, type Asset } from "./store.ts";
 import { scanOptionsFor, isAdminUser } from "./access.ts";
 import { entitlement, monitorActive, scanBlocked } from "./plans.ts";
 import { record } from "./ledger.ts";
-import { runScan, type Shield } from "../engine.ts";
+import { type Shield } from "../engine.ts";
+import { assess } from "./assess.ts";
+import { REPORT_EVERY_SEC } from "./routes/agents.ts";
 
 const INTERVAL_MIN = Math.max(5, Number(process.env.LUCENT_SCAN_INTERVAL_MIN) || 360);
 // How often to check which assets are due. Defaults to a minute.
@@ -22,6 +24,8 @@ let running = false;
 
 export function dueForScan(asset: Asset): boolean {
   if (!asset.monitor) return false;
+  // Servers report through their agent; nothing to start from here.
+  if (asset.kind === "host") return false;
   // Never without proof of ownership, and never before the owner's own authorised first scan.
   if (asset.kind === "web" && !asset.verified) return false;
   if (!asset.lastScanAt) return false;
@@ -66,7 +70,7 @@ async function scanOne(asset: Asset, queued = false): Promise<void> {
   if (!store.beginScan(asset.id)) return; // a manual scan is already running
   let updated;
   try {
-    const result = await runScan(asset.kind, asset.target, scanOptionsFor(asset.ownerId));
+    const result = await assess(asset);
     updated = store.saveScan(asset.id, result);
   } finally {
     store.endScan(asset.id);
@@ -104,6 +108,16 @@ async function tick(): Promise<void> {
       store.setMonitor(a.id, false);
       store.addEvent({ orgId: org.id, assetId: a.id, assetName: a.name, type: "protect-off", text: `Monitoring of ${a.name} paused: the trial or plan ended. Your findings and reports are kept. Choose a plan to keep it monitored.` });
       record({ action: "monitoring.paused", orgId: org.id, target: a.target, detail: { asset: a.id, reason: "trial or plan ended" } });
+    }
+    // A server whose agent stopped reporting: say so once, until it reports again.
+    const late = Date.now() - 3 * REPORT_EVERY_SEC * 1000;
+    for (const a of store.list().filter((x) => x.kind === "host" && x.orgId && x.monitor && x.host?.lastReportAt && !x.host.silentSince && Date.parse(x.host.lastReportAt) < late)) {
+      store.updateAsset(a.id, (x) => { x.host!.silentSince = new Date().toISOString(); });
+      const msg = `The Lucent Shield agent on "${a.name}" has not reported since ${new Date(a.host!.lastReportAt!).toUTCString()}. The server may be down, or the agent stopped.`;
+      store.addAlert({ orgId: a.orgId, assetId: a.id, assetName: a.name, type: "worsened", message: msg });
+      store.addEvent({ orgId: a.orgId!, assetId: a.id, assetName: a.name, type: "autoscan", text: `The agent on ${a.name} stopped reporting` });
+      record({ action: "agent.silent", orgId: a.orgId, target: a.target, detail: { asset: a.id, lastReportAt: a.host!.lastReportAt } });
+      if (isAdminOwned(a)) await dispatch(msg, { asset: a.name, state: "agent-silent" });
     }
     // First assessments queued by Bash Cloud deployments run first.
     const queued = store.list().filter((a) => a.scanQueued && a.verified && a.authorized && a.orgId).slice(0, MAX_PER_TICK);

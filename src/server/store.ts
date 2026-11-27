@@ -83,6 +83,10 @@ export interface Asset {
   monitor: boolean;
   /** The department it belongs to, if any. Members limited to departments see only their departments' assets. */
   departmentId?: string | null;
+  /** A cloud account (kind "cloud"): which one, never the key. The key is encrypted in asset_secrets. */
+  cloud?: { provider: "aws"; accountId: string; arn: string; keyHint: string; regions: string[]; connectedAt: string; inventory?: { regions: string[]; users: number; buckets: number; securityGroups: number; trails: number } };
+  /** A server with the agent (kind "host"): what its last report said. */
+  host?: { hostname: string; os: string; kernel: string; docker: string; rootless: boolean; agentVersion: string; lastReportAt: string | null; silentSince?: string | null; images: number; containers: { name: string; image: string; state: string; ports: string[] }[] };
   createdAt: string;
   lastScanAt: string | null;
   shield: Shield;

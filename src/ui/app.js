@@ -23,7 +23,7 @@
 
   const STATE_LABEL = { new: "Not scanned", scanning: "Scanning…", secure: "No issues", at_risk: "Needs attention", exposed: "Exposed" };
   const SEVERITY_ORDER = ["critical", "high", "medium", "low", "info"];
-  const KIND_LABEL = { repo: "White box", web: "Black box", artifact: "Forensics" };
+  const KIND_LABEL = { repo: "White box", web: "Black box", artifact: "Forensics", cloud: "Cloud account", host: "Server (agent)" };
 
   const ICON = {
     home: `<path d="M3 10.5 11 4l8 6.5V19a1 1 0 0 1-1 1h-4v-5H8v5H4a1 1 0 0 1-1-1z"/>`,
@@ -199,7 +199,7 @@
     else if (VIEW === "admin" && ADMIN) { el.innerHTML = `<div class="empty">Loading the admin view…</div>`; loadAdmin(); }
     else if (VIEW === "org") W.orgView(el, ctxNow());
     else if (VIEW === "ledger") W.ledgerView(el, ctxNow());
-    else if (VIEW === "integrations") W.integrationsView(el);
+    else if (VIEW === "integrations") W.integrationsView(el, ctxNow());
     else if (VIEW === "findings") W.findingsView(el, ctxNow());
     else if (VIEW === "incidents") W.incidentsView(el, ctxNow());
     else if (VIEW === "remediation") W.healerView(el, ctxNow());
@@ -540,8 +540,8 @@
   function authorizeScan(kind, target) {
     return new Promise((resolve) => {
       const forensic = kind === "artifact";
-      const label = kind === "repo" ? "white box (code) scan" : kind === "web" ? "black box (website) scan" : "forensic examination";
-      const noun = kind === "repo" ? "repository" : kind === "web" ? "website" : "file or artifact";
+      const label = kind === "repo" ? "white box (code) scan" : kind === "web" ? "black box (website) scan" : kind === "cloud" ? "read-only review of the cloud account" : "forensic examination";
+      const noun = kind === "repo" ? "repository" : kind === "web" ? "website" : kind === "cloud" ? "cloud account" : "file or artifact";
       const bg = document.createElement("div"); bg.className = "drawer-bg";
       const m = document.createElement("div"); m.className = "authbox"; m.setAttribute("role", "dialog"); m.setAttribute("aria-modal", "true");
       m.innerHTML = `
@@ -680,7 +680,7 @@
     const unverified = a.kind === "web" && !a.verified;
     return `<div class="card s-${a.shield}" data-id="${a.id}">
       <span class="kind">${KIND_LABEL[a.kind] || a.kind}</span>
-      ${a.kind !== "artifact" && a.lastScanAt ? `<button class="mon ${a.monitor ? "on" : ""}" data-act="mon" title="${a.monitor ? "Monitored. Click to pause" : "Not monitored. Click to monitor"}">${a.monitor ? (a.shielded ? "● shielded" : "● monitored") : "○ not monitored"}</button>` : ""}
+      ${a.kind !== "artifact" && a.kind !== "host" && a.lastScanAt ? `<button class="mon ${a.monitor ? "on" : ""}" data-act="mon" title="${a.monitor ? "Monitored. Click to pause" : "Not monitored. Click to monitor"}">${a.monitor ? (a.shielded ? "● shielded" : "● monitored") : "○ not monitored"}</button>` : ""}
       ${can("assets.write") ? `<button class="del" data-act="del" title="Remove">✕</button>` : ""}
       ${lockSvg("padlock")}
       <div class="name">${esc(a.name)}</div>
@@ -688,10 +688,12 @@
       ${unverified ? `<div class="unver">⚠ Ownership not verified</div>` : a.kind === "web" ? `<div class="ver">✓ Ownership ${a.verifiedBy === "bashcloud" ? "vouched for by Bash Cloud" : "verified"}</div>` : ""}
       ${a.provider === "bashcloud" && a.deployment ? `<div class="hostline">${ic("server", 13)} Hosted on Bash Cloud${a.deployment.commit ? ` · version ${esc(a.deployment.commit.slice(0, 7))}` : ""}${a.deployment.deployedAt ? ` · deployed ${timeAgo(a.deployment.deployedAt)}` : ""}</div>` : ""}
       ${a.scanQueued ? `<div class="hostline">First assessment queued</div>` : ""}
+      ${a.kind === "cloud" && a.cloud ? `<div class="hostline">${ic("globe", 13)} AWS account ${esc(a.cloud.accountId)} · key ${esc(a.cloud.keyHint)}</div>` : ""}
+      ${a.kind === "host" ? `<div class="hostline">${ic("server", 13)} ${a.host?.silentSince ? `Agent silent since ${timeAgo(a.host.silentSince)}` : a.host?.lastReportAt ? `Agent reported ${timeAgo(a.host.lastReportAt)} · ${a.host.containers?.length ?? 0} containers` : "Waiting for the agent's first report"}</div>` : ""}
       <div class="state">${STATE_LABEL[a.shield]}</div>
       ${pills ? `<div class="counts">${pills}</div>` : ""}
       ${a.lastScanAt ? `<div class="scanned">scanned ${timeAgo(a.lastScanAt)}</div>` : ""}
-      <div class="actions">${!can("assets.write") ? "" : unverified ? `<button data-act="verify">Verify ownership</button>` : `<button data-act="scan">Scan now</button>`}${a.lastScanAt ? `<button data-act="view">Report</button>` : ""}</div>
+      <div class="actions">${!can("assets.write") || a.kind === "host" ? "" : unverified ? `<button data-act="verify">Verify ownership</button>` : `<button data-act="scan">Scan now</button>`}${a.lastScanAt ? `<button data-act="view">Report</button>` : ""}</div>
     </div>`;
   }
 

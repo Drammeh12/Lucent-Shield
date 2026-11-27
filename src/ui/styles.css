@@ -689,3 +689,14 @@ tr.click { cursor: pointer; } tr.click:hover td { background: rgba(255,255,255,.
 .add.with-dept { grid-template-columns: 1fr .8fr .8fr 1.4fr auto; }
 @media (max-width: 980px) { .add.with-dept { grid-template-columns: 1fr; } }
 #view, #view > .pnl, .adm-block { min-width: 0; max-width: 100%; }
+
+/* Cloud accounts and servers */
+.cform { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 8px; margin: 10px 0 4px; }
+.cform input, .cform select { background: var(--panel2); color: var(--text); border: 1px solid var(--line); border-radius: 8px; padding: 9px 10px; font: 13px var(--font); min-width: 0; }
+.cform .agree, .cform .err, .cform button { grid-column: 1 / -1; }
+.cform button { justify-self: start; }
+.cform .err:empty { display: none; }
+.steps-small { margin: 8px 0; padding-left: 20px; color: var(--muted); font-size: 13px; line-height: 1.6; }
+pre.cmd { background: #04070d; border: 1px solid var(--line); border-radius: 8px; padding: 12px; font: 12px/1.6 var(--mono); color: var(--text); white-space: pre-wrap; word-break: break-all; margin: 6px 0; }
+.cform .agree { display: flex; gap: 9px; align-items: flex-start; font-size: 12.5px; color: var(--muted); line-height: 1.45; }
+.cform .agree input { width: auto; margin: 2px 0 0; accent-color: var(--green); flex: none; }

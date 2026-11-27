@@ -136,6 +136,29 @@ Controls from ISO/IEC 27001:2022 (`iso27001`), SOC 2 (`soc2`), NIST CSF 2.0 (`ni
 
 The platform admin adds `?scope=all` to see the whole installation.
 
+## Cloud accounts (AWS)
+
+Read-only review with an access key the owner creates (an IAM user with only the AWS managed policy SecurityAudit). The key is encrypted with AES-256-GCM (`LUCENT_SECRETS_KEY`, or `secrets.key` in the data directory), bound to the asset, and never returned. Root user keys are refused. Assessments use the normal `POST /api/assets/:id/scan` and monitoring.
+
+| Method and path | Permission | What it does |
+|---|---|---|
+| `POST /api/v1/cloud/aws` | assets.write | `{accessKeyId, secretAccessKey, sessionToken?, name?, regions?, departmentId?, authorized: true}`. Asks AWS who the key belongs to (`sts:GetCallerIdentity`); one connection per account per organisation |
+| `POST /api/v1/cloud/:assetId/credentials` | assets.write | Replace the key; it must belong to the same account |
+| `PATCH /api/v1/cloud/:assetId` | assets.write | `{regions}` (empty for every enabled region) |
+
+Checks: root user MFA and access keys, password policy, console users without MFA, active keys older than 90 days, security groups open to the internet (all traffic, or SSH, RDP, database and other admin ports), default EBS encryption, public buckets (policy or ACL), buckets without Block Public Access, a logging multi-region CloudTrail trail. A check the key may not make is listed in `cloud.aws.not-permitted`, never counted as passed. Requests are signed with SigV4 (tested against AWS's published test suite).
+
+## Servers (Docker agent)
+
+| Method and path | Who | What it does |
+|---|---|---|
+| `POST /api/v1/agents` | assets.write | `{name, departmentId?, authorized: true}`. Creates the server (it counts as a monitored asset) and returns its token once, with the commands to run the agent |
+| `POST /api/v1/agents/:assetId/token` | assets.write | A new token; the old one stops working |
+| `POST /api/v1/agent/report` | the agent (`Authorization: Bearer lsa_…`) | The report. At most 6 a minute per server; refused when the organisation's plan has ended. Answers `{intervalSec}` |
+| `GET /agent/lucent-agent.mjs` | anyone | The agent program (Node.js 18+, no packages) |
+
+The agent reads `/version`, `/info`, `/containers/json`, `/containers/{id}/json` and `/images/json` from the Docker Engine API and sends only: host name, OS, kernel, Docker version, security options; per container its name, image, state, privileged, user, network and PID mode, added capabilities, security options, mounts (source, destination, writable), published ports, restart count and image age; and the number of images. The server keeps only those fields, clipped, and runs the checks itself. A server whose agent has not reported for three intervals raises one alert until it reports again.
+
 ## Integrations
 
 | Method and path | Who | What it does |

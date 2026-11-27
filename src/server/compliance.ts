@@ -140,6 +140,16 @@ const CHECKS: Record<string, { title: string; run: (orgId: string) => Omit<Check
       return { status: "pass", detail: `${hosted.length} ${hosted.length === 1 ? "app deploys" : "apps deploy"} through Bash Cloud from Git; ${deploys} deployments recorded in 90 days; any earlier version can be redeployed, and rollbacks go through the repair policy.` };
     },
   },
+  configuration: {
+    title: "Cloud and server settings checked",
+    run: (orgId) => {
+      const a = store.list(orgId).filter((x) => x.kind === "cloud" || x.kind === "host");
+      if (!a.length) return { status: "no_data", detail: "No cloud account or server is connected, so their settings are not checked here. Connect an AWS account or add a server with the agent." };
+      const recent = a.filter((x) => x.lastScanAt && x.lastScanAt >= ago(30)).length;
+      const crit = (db.prepare("SELECT COUNT(*) AS n FROM findings WHERE org_id = ? AND status IN ('open','in_progress') AND severity = 'critical' AND json_extract(doc, '$.category') IN ('cloud','container')").get(orgId) as { n: number }).n;
+      return { status: crit ? "fail" : recent === a.length ? "pass" : "partial", detail: `${recent} of ${a.length} cloud accounts and servers checked in the last 30 days; ${crit} critical configuration ${crit === 1 ? "problem" : "problems"} open.` };
+    },
+  },
   ledger: {
     title: "Tamper-evident audit trail, checked and exported",
     run: (orgId) => {
@@ -179,11 +189,12 @@ export const CONTROLS: Control[] = [
   C("iso27001", "A.5.26", "Response to information security incidents", "Incidents are responded to according to the procedures.", ["incidents"]),
   C("iso27001", "A.5.28", "Collection of evidence", "Evidence about events is collected and kept intact.", ["ledger", "incidents"]),
   C("iso27001", "A.8.32", "Change management", "Changes to systems are controlled.", ["changes", "repairs"]),
+  C("iso27001", "A.8.9", "Configuration management", "Security settings of systems, including cloud and containers, are defined, checked and kept.", ["configuration"]),
 
   C("soc2", "CC6.1", "Logical access security", "Access to systems and data is restricted and protected.", ["mfa", "roles"]),
   C("soc2", "CC6.2", "User registration and authorisation", "People are registered and given access before use, and removed when no longer needed.", ["roles"], ACCESS_REVIEW),
   C("soc2", "CC6.3", "Role-based access and removal", "Access is based on roles, with least privilege and separation of duties.", ["roles", "repairs"]),
-  C("soc2", "CC7.1", "Detection of vulnerabilities and changes", "Configurations and newly discovered vulnerabilities are monitored.", ["scanned", "code", "monitored"]),
+  C("soc2", "CC7.1", "Detection of vulnerabilities and changes", "Configurations and newly discovered vulnerabilities are monitored.", ["scanned", "code", "monitored", "configuration"]),
   C("soc2", "CC7.2", "Monitoring for anomalies", "System components are monitored for anomalies that could indicate attacks.", ["detection"]),
   C("soc2", "CC7.3", "Evaluation of security events", "Security events are evaluated to decide whether they are incidents.", ["incidents"]),
   C("soc2", "CC7.4", "Response to security incidents", "Identified incidents are responded to with a defined process.", ["incidents", "findingsOwned"], IR_PLAN),
@@ -194,6 +205,7 @@ export const CONTROLS: Control[] = [
   C("nistcsf", "ID.RA-01", "Vulnerabilities identified", "Vulnerabilities in assets are identified and recorded.", ["scanned", "code"]),
   C("nistcsf", "PR.AA-03", "Users authenticated", "Users and services are authenticated.", ["mfa"]),
   C("nistcsf", "PR.AA-05", "Access permissions managed", "Access follows least privilege and separation of duties, and is reviewed.", ["roles"], ACCESS_REVIEW),
+  C("nistcsf", "PR.PS-01", "Configuration management practices applied", "Configuration management practices are established and applied.", ["configuration"]),
   C("nistcsf", "PR.PS-04", "Log records generated", "Logs are generated and made available for monitoring.", ["ledger"]),
   C("nistcsf", "DE.CM-09", "Computing hardware, software and runtime monitored", "Software and runtime environments are monitored for adverse events.", ["monitored", "detection"]),
   C("nistcsf", "DE.AE-02", "Adverse events analysed", "Potentially adverse events are analysed to understand them.", ["incidents"]),

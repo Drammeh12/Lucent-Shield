@@ -189,6 +189,20 @@ const MIGRATIONS: string[] = [
    CREATE INDEX department_members_user ON department_members(org_id, user_id);
    ALTER TABLE memberships ADD COLUMN scoped INTEGER NOT NULL DEFAULT 0;
    ALTER TABLE invites ADD COLUMN department_id TEXT;`,
+
+  // 9: cloud access keys (encrypted) and server agents' tokens (hashed).
+  `CREATE TABLE asset_secrets (
+     asset_id TEXT PRIMARY KEY REFERENCES assets(id) ON DELETE CASCADE,
+     org_id TEXT NOT NULL REFERENCES orgs(id) ON DELETE CASCADE,
+     kind TEXT NOT NULL, value TEXT NOT NULL, created_at TEXT NOT NULL
+   );
+   CREATE TABLE agent_tokens (
+     token_hash TEXT PRIMARY KEY,
+     asset_id TEXT NOT NULL REFERENCES assets(id) ON DELETE CASCADE,
+     org_id TEXT NOT NULL REFERENCES orgs(id) ON DELETE CASCADE,
+     created_at TEXT NOT NULL, last_used_at TEXT
+   );
+   CREATE INDEX agent_tokens_asset ON agent_tokens(asset_id);`,
 ];
 
 function migrate(): void {

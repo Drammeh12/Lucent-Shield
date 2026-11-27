@@ -7,7 +7,8 @@ import { json, readBody } from "../http.ts";
 import { entitlement, scanBlocked, monitorBlocked, planView, hostedOnBashCloud } from "../plans.ts";
 import { summary } from "../monitor.ts";
 import { isBlockedHost } from "../../scanners/web.ts";
-import { runScan, isGitUrl, VERSION, type AssetKind } from "../../engine.ts";
+import { isGitUrl, VERSION, type AssetKind } from "../../engine.ts";
+import { assess } from "../assess.ts";
 import { classify } from "../../catalog.ts";
 import { toHtml, toMarkdown, toJson, type ReportContext } from "../../report.ts";
 import { sortFindings, type Finding, type ScanResult } from "../../types.ts";
@@ -157,6 +158,7 @@ export async function assetRoutes(ctx: Ctx): Promise<boolean> {
     // Every scan needs explicit, per-run authorization, even after the asset was added.
     const body = await readBody(req);
     if (body.authorized !== true) { json(res, 403, { error: "Explicit authorization is required to run this test. Confirm you own or are authorised to test this target." }); return true; }
+    if (asset.kind === "host") { json(res, 400, { error: "Servers report through their agent every few minutes. There is nothing to start from here." }); return true; }
     if (asset.kind === "web" && !asset.authorized) { json(res, 403, { error: "Not authorised to scan this site." }); return true; }
     if (asset.kind === "web" && !asset.verified) { json(res, 403, { error: "Verify that you own this domain before scanning it." }); return true; }
     if (asset.kind === "artifact" && (body.legal !== true || !String(body.reference ?? "").trim())) { json(res, 403, { error: "Forensic examination requires a legal attestation and an authorization reference." }); return true; }
@@ -168,7 +170,7 @@ export async function assetRoutes(ctx: Ctx): Promise<boolean> {
       const reference = String(body.reference ?? "").trim().slice(0, 200) || undefined;
       store.logAuthorization({ orgId: org.id, assetId: asset.id, name: asset.name, kind: asset.kind, target: asset.target, ip: ctx.ip, userId: user.id, email: user.email, reference });
       audit(ctx, "authorization.granted", asset.target, { asset: id, scope: "one assessment", reference });
-      const result = await runScan(asset.kind, asset.target, scanOptionsFor(user.id));
+      const result = await assess(asset, user.id);
       const updated = store.saveScan(id, result, user.id);
       if (ent.period !== "none") store.countScan(org.id, ent.period);
       if (updated) {
@@ -194,6 +196,7 @@ export async function assetRoutes(ctx: Ctx): Promise<boolean> {
       if (!asset.lastScanAt) { json(res, 400, { error: "Scan it first, then monitor it." }); return true; }
       if (asset.shield === "new") { json(res, 400, { error: "The last scan could not reach it. Scan it again first." }); return true; }
       if (asset.kind === "artifact") { json(res, 400, { error: "Forensic artifacts are examined once, not monitored." }); return true; }
+      if (asset.kind === "host") { json(res, 400, { error: "A server is watched for as long as its agent runs." }); return true; }
       if (!asset.monitor) {
         const over = monitorBlocked(entitlement(store.org(org.id)!, admin), store.list(org.id).filter((a) => a.monitor).length);
         if (over) { json(res, 402, { error: over, code: "plan_limit" }); return true; }
@@ -214,7 +217,7 @@ export async function assetRoutes(ctx: Ctx): Promise<boolean> {
     if (!asset.lastScanAt) { json(res, 404, { error: "Scan this asset first." }); return true; }
     const format = ctx.url.searchParams.get("format") ?? "html";
     const view = format === "html" && ctx.url.searchParams.get("view") === "1";
-    const result: ScanResult = { tool: "Lucent Shield", version: VERSION, target: asset.target, mode: asset.kind === "web" ? "web" : "repo",
+    const result: ScanResult = { tool: "Lucent Shield", version: VERSION, target: asset.target, mode: asset.kind === "web" || asset.kind === "cloud" || asset.kind === "host" ? asset.kind : "repo",
       startedAt: asset.lastScanAt, finishedAt: asset.lastScanAt, filesScanned: asset.filesScanned ?? 0, findings: asset.findings };
     const auth = store.authorizationFor(asset.id, asset.lastScanAt);
     const rctx: ReportContext = { assetName: asset.name, kind: asset.kind, verified: asset.verified, view, authorization: auth ? { at: auth.at, ip: auth.ip, reference: auth.reference } : null };

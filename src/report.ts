@@ -15,7 +15,7 @@ import type { ScanResult, Finding, Severity } from "./types.ts";
 import { SEVERITY_ORDER, sortFindings, countBySeverity } from "./types.ts";
 import { classify, CATEGORY_LABEL } from "./catalog.ts";
 
-export type AssessmentKind = "repo" | "web" | "artifact";
+export type AssessmentKind = "repo" | "web" | "artifact" | "cloud" | "host";
 
 /** Facts about the engagement that do not live in the scan result itself. */
 export interface ReportContext {
@@ -45,7 +45,7 @@ const SEV_DEADLINE: Record<Severity, string> = {
   info: "Review when convenient",
 };
 const SEV_SCORE: Record<Severity, number> = { critical: 9.5, high: 7.8, medium: 5.4, low: 2.8, info: 0 };
-const KIND_LABEL: Record<AssessmentKind, string> = { repo: "White box (source code)", web: "Black box (live website)", artifact: "Forensic (file or artifact)" };
+const KIND_LABEL: Record<AssessmentKind, string> = { repo: "White box (source code)", web: "Black box (live website)", artifact: "Forensic (file or artifact)", cloud: "Cloud configuration (read-only)", host: "Server and containers (agent)" };
 
 // ---------- the analysis every format shares ----------
 
@@ -82,6 +82,7 @@ const isNote = (f: Finding) => f.rule.startsWith("scan.") || f.rule.startsWith("
 function likelihoodOf(f: Finding): ReportFinding["likelihood"] {
   // Reachable from outside, or already in an attacker's hands once leaked.
   if (f.category === "web" || f.category === "secret") return "High";
+  if ((f.category === "cloud" || f.category === "container") && /internet|public|everyone|every network/i.test(f.title + f.detail)) return "High";
   if (/traces back to request input/i.test(f.detail)) return "High";
   if (f.category === "dependency") return "Medium";
   if (f.severity === "low" || f.severity === "info") return "Low";
@@ -107,7 +108,7 @@ export function buildReport(result: ScanResult, ctx: ReportContext = {}): Report
     };
   });
   const counts = countBySeverity(findings);
-  const kind: AssessmentKind = ctx.kind ?? (result.mode === "web" ? "web" : "repo");
+  const kind: AssessmentKind = ctx.kind ?? (result.mode === "web" || result.mode === "cloud" || result.mode === "host" ? result.mode : "repo");
   const generatedAt = ctx.generatedAt ?? new Date().toISOString();
   const day = result.finishedAt.slice(0, 10).replace(/-/g, "");
   const tail = Buffer.from(`${result.target}|${result.finishedAt}`).toString("base64").replace(/[^A-Za-z0-9]/g, "").slice(-6).toUpperCase();
@@ -138,6 +139,20 @@ function methodology(kind: AssessmentKind): { name: string; text: string }[] {
     { name: "Exposed files", text: "Files that should never be public, such as .env, .git, backups and config files." },
     { name: "Email authentication", text: "SPF and DMARC records that stop others sending mail as the domain." },
     { name: "Rules of engagement", text: "Every request was a read-only GET. No fuzzing, brute force, exploitation or changes were made." },
+  ];
+  if (kind === "cloud") return [
+    { name: "Identity", text: "The root user's MFA and access keys, the password policy, IAM users who sign in without MFA, and access keys older than 90 days." },
+    { name: "Network", text: "Security groups in every enabled region that open all traffic, or remote-administration and database ports, to the whole internet." },
+    { name: "Storage", text: "Buckets made public by policy or access list, and buckets without Block Public Access." },
+    { name: "Logging and encryption", text: "A CloudTrail trail recording every region, and default encryption of new disks." },
+    { name: "Rules of engagement", text: "Only read-only API calls, made with the access the owner gave. Nothing was changed. Checks the access did not allow are listed, never counted as passed." },
+  ];
+  if (kind === "host") return [
+    { name: "Docker daemon", text: "Whether Docker runs with its system-call filter (seccomp)." },
+    { name: "Container isolation", text: "Privileged containers, the Docker socket mounted inside containers, the server's processes or network shared, powerful capabilities, disabled security profiles and writable system folders." },
+    { name: "Exposure", text: "Database and Docker API ports published on every network interface." },
+    { name: "Hygiene", text: "Containers running as root, images more than a year old and containers that keep restarting." },
+    { name: "Rules of engagement", text: "The agent on the server read Docker's own description of its containers and images. It sent no environment variables, files or logs, and changed nothing." },
   ];
   if (kind === "artifact") return [
     { name: "Integrity", text: "A SHA-256 fingerprint of each file, so the evidence can be matched later." },

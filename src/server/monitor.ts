@@ -12,7 +12,7 @@ import { type Shield } from "../engine.ts";
 import { assess } from "./assess.ts";
 import { REPORT_EVERY_SEC } from "./routes/agents.ts";
 
-const INTERVAL_MIN = Math.max(5, Number(process.env.LUCENT_SCAN_INTERVAL_MIN) || 360);
+export const INTERVAL_MIN = Math.max(5, Number(process.env.LUCENT_SCAN_INTERVAL_MIN) || 360);
 // How often to check which assets are due. Defaults to a minute.
 const TICK_MS = Math.max(2000, Number(process.env.LUCENT_TICK_MS) || 60_000);
 const WEBHOOK = (process.env.LUCENT_ALERT_WEBHOOK ?? "").trim();

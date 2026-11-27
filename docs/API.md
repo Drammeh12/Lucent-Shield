@@ -20,6 +20,13 @@ Status codes: 400 bad input, 401 not signed in or bad signature, 402 plan limit 
 | `POST /api/account/delete` | `{password, code, confirm: "DELETE"}` |
 | `POST /api/v1/sso/bashcloud` | `{token}`: a signed sign-on message from Bash Cloud. Creates or signs in the account, starts the 30-day trial once per person, or answers `{needLink}` when a password account with that email exists |
 
+## Overview and search
+
+| Method and path | Permission | What it does |
+|---|---|---|
+| `GET /api/v1/overview` | view | Assets (total, monitored, added in 7 days, health, by kind), the share of assessed assets without open critical or high findings (null before any assessment), findings, incidents, repairs (success share, null without repairs), last assessment and next monitoring check, agents, compliance summaries and Trust Ledger size (whole-organisation members only), a feed and recent activity. Limited to the person's departments |
+| `GET /api/v1/search?q=` | view | Up to 6 matching assets, findings and incidents each (at least 2 characters), limited to what the person may see |
+
 ## Organisations
 
 | Method and path | Permission | What it does |

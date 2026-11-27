@@ -43,6 +43,7 @@
     db: `<ellipse cx="11" cy="5" rx="7" ry="2.6"/><path d="M4 5v12c0 1.4 3.1 2.6 7 2.6s7-1.2 7-2.6V5"/><path d="M4 11c0 1.4 3.1 2.6 7 2.6s7-1.2 7-2.6"/>`,
     server: `<rect x="3" y="4" width="16" height="6" rx="1.5"/><rect x="3" y="12" width="16" height="6" rx="1.5"/><path d="M6.5 7h.01M6.5 15h.01"/>`,
     check: `<rect x="3" y="3" width="16" height="16" rx="3"/><path d="M7 11.5l3 3 5-6"/>`,
+    search: `<circle cx="10" cy="10" r="6.5"/><path d="M15 15l5 5"/>`,
     tree: `<rect x="8" y="2" width="6" height="5" rx="1"/><rect x="2" y="15" width="6" height="5" rx="1"/><rect x="14" y="15" width="6" height="5" rx="1"/><path d="M11 7v4M5 15v-4h12v4"/>`,
     key: `<circle cx="7.5" cy="14.5" r="4"/><path d="M10.5 11.5 19 3M15 7l3 3M17 5l2 2"/>`,
   };
@@ -57,9 +58,9 @@
     </svg>`;
   }
 
-  let ASSETS = [], ALERTS = [], UNREAD = 0, TOTAL_SCANS = 0, VIEW = "dashboard", polling = null, SEQ = false, ADMIN = false, ME = null, EVENTS = [], FOCUS = null, SCAN_KIND = "web", SHOW_TOUR = false, SHIELDED = false, PLAN = null;
+  let ASSETS = [], ALERTS = [], UNREAD = 0, TOTAL_SCANS = 0, VIEW = "overview", polling = null, SEQ = false, ADMIN = false, ME = null, EVENTS = [], FOCUS = null, SCAN_KIND = "web", SHOW_TOUR = false, SHIELDED = false, PLAN = null;
   // The organisation being worked in, the person's role there and what it allows.
-  let ORG = null, ROLE = null, PERMS = [], ORGS = [], INVITES = [], DEPTS = null;
+  let ORG = null, ROLE = null, PERMS = [], ORGS = [], INVITES = [], DEPTS = null, APP_VERSION = "", BADGES = { findings: 0, incidents: 0 };
   const can = (p) => PERMS.includes(p);
 
   // The target icon that flows through the padlock. Web assets show the site's
@@ -76,20 +77,21 @@
 
   // ---------- shell ----------
   function shell() {
-    const nav = [["dashboard", "home", "Dashboard"], ["assets", "assets", "Assets"], ["findings", "alert", "Findings"], ["incidents", "radar", "Incidents"], ["remediation", "server", "Remediation"], ["compliance", "check", "Compliance"], ["reports", "reports", "Activity"], ["org", "key", "Organisation"], ["departments", "tree", "Departments"], ["ledger", "shield", "Trust Ledger"], ["integrations", "server", "Integrations"], ["settings", "gear", "Settings"]];
+    const nav = [["overview", "home", "Overview"], ["dashboard", "scans", "Scan"], ["assets", "assets", "Assets"], ["findings", "alert", "Findings"], ["incidents", "radar", "Incidents"], ["remediation", "server", "Remediation"], ["compliance", "check", "Compliance"], ["reports", "reports", "Activity"], ["org", "key", "Organisation"], ["departments", "tree", "Departments"], ["ledger", "shield", "Trust Ledger"], ["integrations", "server", "Integrations"], ["settings", "gear", "Settings"]];
     // People limited to their departments do not get the organisation-wide pages.
     if (DEPTS?.limited) for (const v of ["ledger", "compliance", "integrations"]) nav.splice(nav.findIndex((n) => n[0] === v), 1);
     if (ADMIN) nav.push(["admin", "key", "Admin"]);
     root.innerHTML = `<div class="app">
       <aside class="side">
         <div class="logo"><img src="/logo.png" alt=""><div class="wm"><b>LUCENT</b><span>SHIELD</span></div></div>
-        <nav class="nav">${nav.map(([v, i, l]) => `<a data-view="${v}" class="${VIEW === v ? "on" : ""}"><span class="ic">${ic(i)}</span>${l}</a>`).join("")}</nav>
-        <div class="foot"><img src="/logo.png" alt="">Built for a safer digital world.</div>
+        <nav class="nav">${nav.map(([v, i, l]) => `<a data-view="${v}" class="${VIEW === v ? "on" : ""}" href="#" ${VIEW === v ? 'aria-current="page"' : ""}><span class="ic">${ic(i)}</span>${l}${BADGES[v] ? `<span class="navbadge" title="${v === "findings" ? "Open critical and high findings" : "Active incidents"}">${BADGES[v] > 99 ? "99+" : BADGES[v]}</span>` : ""}</a>`).join("")}</nav>
+        ${O.planCard(PLAN, daysLeft)}
+        <div class="foot"><img src="/logo.png" alt="">Lucent Shield${APP_VERSION ? ` v${esc(APP_VERSION)}` : ""}</div>
       </aside>
       <main class="main">
         <div class="topbar">
           ${ORGS.length ? `<label class="orgpick">${ic("key", 14)}<select id="orgPick" aria-label="Organisation">${ORGS.map((o) => `<option value="${esc(o.id)}" ${o.id === ORG?.id ? "selected" : ""}>${esc(o.name)}</option>`).join("")}</select></label>` : ""}
-          ${ORGS.length ? "" : `<div class="crumbs">Secure · Detect · <b>Govern</b></div>`}
+          ${O.searchBox()}
           <div class="sp"></div>
           <button type="button" class="planchip" id="planChip" hidden></button>
           ${watchBtn("watchTop")}
@@ -104,12 +106,14 @@
         </div></div>
       </main>
     </div>`;
-    root.querySelector(".nav").onclick = (e) => { const a = e.target.closest("a"); if (a) { VIEW = a.dataset.view; shell(); renderView(); } };
+    root.querySelector(".nav").onclick = (e) => { const a = e.target.closest("a"); if (a) { e.preventDefault(); go(a.dataset.view); } };
+    O.wireSearch();
+    const sp = document.getElementById("sidePlans"); if (sp) sp.onclick = openPlans;
     document.getElementById("bell").onclick = openAlerts;
     document.getElementById("watchTop").onclick = watchGuide;
     document.getElementById("planChip").onclick = openPlans;
     const op = document.getElementById("orgPick");
-    if (op) op.onchange = async () => { try { await api("/api/orgs/switch", { method: "POST", body: { orgId: op.value } }); } catch {} reloadAll("dashboard"); };
+    if (op) op.onchange = async () => { try { await api("/api/orgs/switch", { method: "POST", body: { orgId: op.value } }); } catch {} reloadAll("overview"); };
     setBell(UNREAD); setPlanChip();
   }
 
@@ -192,7 +196,9 @@
 
   function renderView() {
     const el = document.getElementById("view");
-    if (VIEW === "dashboard") el.innerHTML = dashboardView();
+    if (VIEW !== "overview") O.leave();
+    if (VIEW === "overview") O.view(el, { ...ctxNow(), me: ME });
+    else if (VIEW === "dashboard") el.innerHTML = dashboardView();
     else if (VIEW === "assets") { el.innerHTML = assetsView(); wireAssets(); }
     else if (VIEW === "reports" || VIEW === "scans") el.innerHTML = reportsView();
     else if (VIEW === "settings") { el.innerHTML = settingsView(); wireSettings(); }
@@ -775,10 +781,16 @@
   function drawer(html) {
     const bg = document.createElement("div"); bg.className = "drawer-bg";
     const d = document.createElement("div"); d.className = "drawer";
-    d.innerHTML = `<button class="x">✕</button>${html}`;
+    d.setAttribute("role", "dialog"); d.setAttribute("aria-modal", "true");
+    d.innerHTML = `<button class="x" aria-label="Close">✕</button>${html}`;
+    const opener = document.activeElement;
     document.body.append(bg, d);
-    const close = () => { bg.remove(); d.remove(); };
+    // Escape closes it, and focus goes back where it was.
+    const onKey = (e) => { if (e.key === "Escape" && document.body.lastElementChild === d) { e.stopPropagation(); close(); } };
+    const close = () => { bg.remove(); d.remove(); document.removeEventListener("keydown", onKey, true); if (opener && opener.isConnected) opener.focus?.(); };
+    document.addEventListener("keydown", onKey, true);
     bg.onclick = close; d.querySelector(".x").onclick = close;
+    d.querySelector(".x").focus();
     d.close = close;
     return d;
   }
@@ -1143,7 +1155,7 @@
         await api("/api/account/delete", { method: "POST", body: { password: f.password?.value || "", code: f.code?.value || "", confirm: f.confirm.value.trim() } });
         close();
         if (polling) { clearInterval(polling); polling = null; }
-        ME = null; ADMIN = false; ASSETS = []; ALERTS = []; EVENTS = []; FOCUS = null; VIEW = "dashboard";
+        ME = null; ADMIN = false; ASSETS = []; ALERTS = []; EVENTS = []; FOCUS = null; VIEW = "overview";
         root.innerHTML = `<div class="login"><div class="box"><h1>Your account is deleted</h1><p>Everything that belonged to it has been removed. You can create a new account at any time.</p><button class="btn" id="delHome" type="button">Back to the start</button></div></div>`;
         document.getElementById("delHome").onclick = () => boot();
       } catch (ex) { m.querySelector("#delErr").textContent = ex.message; go.disabled = f.confirm.value.trim() !== "DELETE"; }
@@ -1209,6 +1221,28 @@
     boot();
   }
   const W = window.LucentWorkspace({ api, esc, ic, timeAgo, confirmBox, root, drawer, lastInput: () => LAST_INPUT, reloadAll, openPlans, isAdmin: () => ADMIN });
+  /** Moves to a page. */
+  function go(view) { if (VIEW === "overview" && view !== "overview") O.leave(); VIEW = view; shell(); renderView(); window.scrollTo({ top: 0 }); }
+  function setBadges(b) {
+    const changed = b.findings !== BADGES.findings || b.incidents !== BADGES.incidents;
+    BADGES = b;
+    if (!changed) return;
+    for (const [v, n] of Object.entries(b)) {
+      const a = document.querySelector(`.nav a[data-view="${v}"]`); if (!a) continue;
+      a.querySelector(".navbadge")?.remove();
+      if (n) a.insertAdjacentHTML("beforeend", `<span class="navbadge">${n > 99 ? "99+" : n}</span>`);
+    }
+  }
+  /** A search result: open the page it belongs to, then the item. */
+  async function openResult(kind, id) {
+    if (kind === "asset") { FOCUS = id; go("dashboard"); return; }
+    if (kind === "finding") { go("findings"); setTimeout(() => W.openFinding(id, ctxNow(), () => go("findings")), 300); return; }
+    if (kind === "incident") {
+      go("incidents");
+      try { const m = await api("/api/v1/incidents/metrics"); W.openIncident(id, ctxNow(), m.classes, () => go("incidents")); } catch (ex) { alert(ex.message); }
+    }
+  }
+  const O = window.LucentOverview({ api, esc, ic, timeAgo, go, setBadges, openResult, currentView: () => VIEW });
 
   async function boot() {
     try {
@@ -1221,8 +1255,8 @@
       }
       const a = await api("/api/auth");
       ME = a.user; ADMIN = !!a.user?.admin; SHIELDED = !!a.shielded;
-      ORG = a.org || null; ROLE = a.role || null; PERMS = a.permissions || []; ORGS = a.orgs || []; INVITES = a.invites || []; DEPTS = a.departments || null;
-      if (!ADMIN && VIEW === "admin") VIEW = "dashboard";
+      ORG = a.org || null; ROLE = a.role || null; PERMS = a.permissions || []; ORGS = a.orgs || []; INVITES = a.invites || []; DEPTS = a.departments || null; APP_VERSION = a.version || "";
+      if (!ADMIN && VIEW === "admin") VIEW = "overview";
       if (!a.authed) loginView(a.signups, a.link ? "login" : "login", a.link);
       else if (a.twoStepRequired && !a.user.twoStep) setupTwoStepView();
       else if (a.pendingApp) W.protectView(a.pendingApp, (assetId) => { if (assetId) FOCUS = assetId; VIEW = "dashboard"; start(); });

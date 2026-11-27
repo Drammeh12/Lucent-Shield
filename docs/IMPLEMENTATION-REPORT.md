@@ -1,6 +1,16 @@
-# Implementation report: Lucent Shield 0.26 and Bash Cloud
+# Implementation report: Lucent Shield 0.27 and Bash Cloud
 
 Stage 1 of the Master Product Architecture directive: **foundation and the Bash Cloud link**, chosen by the founder from three options. Database: SQLite now, PostgreSQL-ready. Two-step login: stays compulsory for everyone.
+
+## Stage 8 (0.27): the Overview
+
+- **A new first page**, laid out after the founder's design: six figures (monitored assets, the share of assessed assets without serious problems, open critical findings, active incidents, average time to fix, repairs that worked), a globe of your infrastructure with a card per kind (Bash Cloud apps, AWS accounts, servers, websites, code) and health counts, security insights, recent activity, open findings by severity, a live feed of deployments, attacks, crashes and assessments, and compliance evidence per framework with the Trust Ledger.
+- **Only real figures.** Every number comes from `GET /api/v1/overview`, which reads the organisation's records and respects department limits. A figure with nothing behind it yet shows a dash and says what would fill it. The design's "100% immutable", "Ready" compliance badges, Azure and Google Cloud cards, AI diagnostics and virtual lab were left out because they are not true or not built.
+- **The globe** is drawn on a canvas from a coarse outline of the continents written for it. Its points are real: the AWS regions being checked, and the viewer's time zone. It stops turning for people who prefer less motion and pauses when the page is hidden.
+- **Search** (Ctrl K) across assets, findings and incidents, limited to what the person may see, with arrow-key navigation.
+- **Menu**: Overview first, then Scan (the scan-then-monitor page that used to be the dashboard); counts on Findings (open critical and high) and Incidents (active); the trial or plan, with days left, at the bottom of the side bar, and the version.
+- **Side panels** now close with Escape and give focus back, and are announced as dialogs.
+- Files: `src/server/routes/overview.ts`, `src/ui/overview.js`, `src/ui/globe.js`. Tests: **99 of 99** (`test/overview.test.ts`: no figure before there is data, real percentages, department limits, search access).
 
 ## Stage 7 (0.26): AWS accounts and servers with Docker
 

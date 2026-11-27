@@ -19,7 +19,9 @@ Lucent Shield watches the code and websites you own, tells you in plain words wh
 
 **Forensics.** Inspect a file or an artifact, capture its fingerprint, and surface anything that looks out of place.
 
-**Live dashboard.** A web app with a big padlock on a shield: red and open when an asset is exposed, amber when it is monitored but serious fixes are waiting, green and closed when it is monitored and nothing serious was found. Add a site and watch the scan run live, with the real findings streaming in, then press Monitor.
+**Overview.** The first page after signing in shows where you stand: monitored assets, the share without serious problems, open critical findings, active incidents, time to fix, repairs, a globe of what is connected, a live feed and compliance evidence. Every figure comes from your own records. Search everything with Ctrl K.
+
+**Scan page.** A big padlock on a shield: red and open when an asset is exposed, amber when it is monitored but serious fixes are waiting, green and closed when it is monitored and nothing serious was found. Add a site and watch the scan run live, with the real findings streaming in, then press Monitor.
 
 **Continuous monitoring.** After you press Monitor, it re-checks on a schedule and alerts you when things get worse or recover. Alerts show in the dashboard, and can also go to Slack or Discord. Monitoring finds problems; it does not change your site or block attackers.
 

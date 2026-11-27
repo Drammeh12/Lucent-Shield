@@ -2,7 +2,7 @@
 
 This guide is for an organisation that wants Lucent Shield inside its own data centre or private cloud: a bank, a government agency, a telecom. Its data stays on its own disks, it holds its own keys, and the installation does not call services outside its control.
 
-It describes what works today in version 0.26. Where something is not built yet, it says so.
+It describes what works today in version 0.27. Where something is not built yet, it says so.
 
 ## What you get
 
@@ -41,16 +41,16 @@ On a machine with internet access:
 git clone https://github.com/Drammeh12/Lucent-Shield
 cd Lucent-Shield
 git checkout <the commit you reviewed and approved>
-docker build -t lucent-shield:0.26.0 .
-docker save lucent-shield:0.26.0 | gzip > lucent-shield-0.26.0.tar.gz
-sha256sum lucent-shield-0.26.0.tar.gz > lucent-shield-0.26.0.tar.gz.sha256
+docker build -t lucent-shield:0.27.0 .
+docker save lucent-shield:0.27.0 | gzip > lucent-shield-0.27.0.tar.gz
+sha256sum lucent-shield-0.27.0.tar.gz > lucent-shield-0.27.0.tar.gz.sha256
 ```
 
 Carry both files in through your normal transfer process, then on the server:
 
 ```bash
-sha256sum -c lucent-shield-0.26.0.tar.gz.sha256
-gunzip -c lucent-shield-0.26.0.tar.gz | docker load
+sha256sum -c lucent-shield-0.27.0.tar.gz.sha256
+gunzip -c lucent-shield-0.27.0.tar.gz | docker load
 ```
 
 ## Run it
@@ -68,7 +68,7 @@ docker run -d --name lucent-shield --restart unless-stopped \
   -e LUCENT_SIGNUPS=closed \
   -e LUCENT_LIMITS=off \
   -e LUCENT_ALLOW_INTERNAL=1 \
-  lucent-shield:0.26.0
+  lucent-shield:0.27.0
 ```
 
 What each setting is for:

@@ -72,7 +72,7 @@ window.LucentWorkspace = function (h) {
       const ok = await confirmBox({ title: self ? "Leave the organisation" : "Remove member", body: `<p>${self ? "You will lose access to its assets and reports." : "They will lose access straight away."}</p>`, go: self ? "Leave" : "Remove" });
       if (!ok) return;
       try { await api(`/api/orgs/current/members/${uid}`, { method: "DELETE" }); } catch (ex) { return alert(ex.message); }
-      self ? h.reloadAll("dashboard") : reload();
+      self ? h.reloadAll("overview") : reload();
     }; });
     el.querySelectorAll("[data-cancel]").forEach((b) => { b.onclick = async () => { await api(`/api/orgs/current/invites/${b.closest("tr").dataset.inv}`, { method: "DELETE" }).catch(() => {}); reload(); }; });
     const f = el.querySelector("#invForm");
@@ -86,7 +86,7 @@ window.LucentWorkspace = function (h) {
     if (del) del.onclick = async () => {
       const ok = await confirmBox({ title: "Delete organisation", body: `<p>Type <b>${esc(ctx.org.name)}</b> to confirm.</p><label class="lf">Name<input autocomplete="off"></label>`, go: "Delete for good" });
       if (!ok) return;
-      try { await api("/api/orgs/current", { method: "DELETE", body: { confirm: h.lastInput() } }); h.reloadAll("dashboard"); } catch (ex) { alert(ex.message); }
+      try { await api("/api/orgs/current", { method: "DELETE", body: { confirm: h.lastInput() } }); h.reloadAll("overview"); } catch (ex) { alert(ex.message); }
     };
   }
 
@@ -107,7 +107,7 @@ window.LucentWorkspace = function (h) {
     scope.querySelectorAll(".invite-banner [data-ans]").forEach((b) => { b.onclick = async () => {
       const id = b.closest(".invite-banner").dataset.inv;
       try { await api(`/api/invites/${id}/${b.dataset.ans}`, { method: "POST" }); } catch (ex) { return alert(ex.message); }
-      h.reloadAll(b.dataset.ans === "accept" ? "dashboard" : null);
+      h.reloadAll(b.dataset.ans === "accept" ? "overview" : null);
     }; });
   }
 
@@ -745,5 +745,5 @@ window.LucentWorkspace = function (h) {
     on("#cNaW", () => send("DELETE", "not_applicable"));
   }
 
-  return { orgView, ledgerView, integrationsView, invitesBanner, wireInvites, sso, protectView, findingsView, openFinding, incidentsView, healerView, openRemediation, complianceView, departmentsView };
+  return { orgView, ledgerView, integrationsView, invitesBanner, wireInvites, sso, protectView, findingsView, openFinding, incidentsView, healerView, openRemediation, complianceView, departmentsView, openIncident };
 };

@@ -80,6 +80,7 @@ const CATALOG = [
 
   { key: "sdk", name: "SDKs for Node.js and Python", state: "available", how: "Your app tells Detective about failed sign-ins, refused requests and errors. Make a key from the app's card on the Assets page." },
   { key: "sdk-more", name: "SDKs for Go and Java", state: "available", how: "The same summaries from Go (net/http middleware) and Java 11 or newer. One file each, no libraries." },
+  { key: "obeyme", name: "ObeyMe (sovereign AI control)", state: "available", how: "ObeyMe, Bash Lucent's control layer for AI models and agents, reports unknown agent keys, refused agent actions and AI provider failures here. Add ObeyMe as an asset, make an app key on its card, then set LUCENT_SHIELD_URL and LUCENT_SHIELD_APP_KEY where ObeyMe runs." },
 ];
 
 export async function integrationRoutes(ctx: Ctx): Promise<boolean> {

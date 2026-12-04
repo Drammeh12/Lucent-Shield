@@ -84,7 +84,7 @@
     root.innerHTML = `<div class="app">
       <aside class="side">
         <div class="logo"><img src="/logo.png" alt=""><div class="wm"><b>LUCENT</b><span>SHIELD</span></div></div>
-        <nav class="nav">${nav.map(([v, i, l]) => `<a data-view="${v}" class="${VIEW === v ? "on" : ""}" href="#" ${VIEW === v ? 'aria-current="page"' : ""}><span class="ic">${ic(i)}</span>${l}${BADGES[v] ? `<span class="navbadge" title="${v === "findings" ? "Open critical and high findings" : "Active incidents"}">${BADGES[v] > 99 ? "99+" : BADGES[v]}</span>` : ""}</a>`).join("")}</nav>
+        <nav class="nav">${nav.map(([v, i, l]) => `<a data-view="${v}" class="${VIEW === v ? "on" : ""}" href="#" ${VIEW === v ? 'aria-current="page"' : ""}><span class="ic">${ic(i)}</span>${l}${BADGES[v] ? `<span class="navbadge" title="${v === "findings" ? "Open critical and high findings" : v === "admin" ? "Ownership requests waiting for you" : "Active incidents"}">${BADGES[v] > 99 ? "99+" : BADGES[v]}</span>` : ""}</a>`).join("")}</nav>
         ${O.planCard(PLAN, daysLeft)}
         <div class="foot"><img src="/logo.png" alt="">Lucent Shield${APP_VERSION ? ` v${esc(APP_VERSION)}` : ""}</div>
       </aside>
@@ -1020,6 +1020,14 @@
     try { d = await api("/api/admin/overview"); }
     catch (ex) { if (VIEW === "admin") el.innerHTML = `<div class="empty">${esc(ex.message)}</div>`; return; }
     if (VIEW !== "admin") return;
+    // Keep the Admin menu count in step with the requests on this page.
+    const waiting = d.verifyRequests?.length || 0;
+    if (waiting !== BADGES.admin) {
+      BADGES.admin = waiting;
+      const a = document.querySelector('.nav a[data-view="admin"]');
+      a?.querySelector(".navbadge")?.remove();
+      if (a && waiting) a.insertAdjacentHTML("beforeend", `<span class="navbadge" title="Ownership requests waiting for you">${waiting}</span>`);
+    }
     const t = d.totals, sys = d.system, st = sys.settings;
     const stat = (cls, icon, label, n, sub, subcls = "") => `<div class="stat"><div class="si ${cls}">${ic(icon, 20)}</div><div><div class="l">${label}</div><div class="n">${n}</div><div class="sub ${subcls}">${sub}</div></div></div>`;
     const open = t.severity.critical + t.severity.high;
@@ -1361,7 +1369,7 @@
   function go(view) { if (VIEW === "overview" && view !== "overview") O.leave(); VIEW = view; shell(); renderView(); window.scrollTo({ top: 0 }); }
   function setBadges(b) {
     const changed = b.findings !== BADGES.findings || b.incidents !== BADGES.incidents;
-    BADGES = b;
+    BADGES = { ...b, admin: BADGES.admin };
     if (!changed) return;
     for (const [v, n] of Object.entries(b)) {
       const a = document.querySelector(`.nav a[data-view="${v}"]`); if (!a) continue;
@@ -1391,6 +1399,7 @@
       }
       const a = await api("/api/auth");
       ME = a.user; ADMIN = !!a.user?.admin; SHIELDED = !!a.shielded;
+      BADGES.admin = ADMIN ? a.adminPending || 0 : 0; // ownership requests waiting for the team
       ORG = a.org || null; ROLE = a.role || null; PERMS = a.permissions || []; ORGS = a.orgs || []; INVITES = a.invites || []; DEPTS = a.departments || null; APP_VERSION = a.version || "";
       if (!ADMIN && VIEW === "admin") VIEW = "overview";
       BASHCLOUD = a.bashcloud || null;

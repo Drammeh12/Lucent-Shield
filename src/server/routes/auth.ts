@@ -87,7 +87,7 @@ export async function publicRoutes(req: IncomingMessage, res: ServerResponse, pa
       const a = activeOrg(s);
       if (a) orgInfo = { org: { id: a.org.id, name: a.org.name, kind: a.org.kind }, role: a.role, permissions: permissionsOf(a.role), departments: departmentAccess(a.org.id, s.user.id, a.role), orgs: store.orgsFor(s.user.id).map((m) => ({ id: m.org.id, name: m.org.name, kind: m.org.kind, role: m.role })) };
     }
-    json(res, 200, { authed: !!s, user: s ? me(s.user) : null, signups: SIGNUPS_OPEN, twoStepRequired: REQUIRE_2FA, shielded, version: VERSION, ...(orgInfo ?? {}), pendingApp: s?.session.pendingApp ?? null, invites: s ? store.invitesForEmail(s.user.email) : [], link: link && !s ? { email: link.email } : null, bashcloud: !s ? (process.env.LUCENT_BASHCLOUD_URL ?? "").trim().replace(/\/+$/, "") || null : null });
+    json(res, 200, { authed: !!s, user: s ? me(s.user) : null, signups: SIGNUPS_OPEN, twoStepRequired: REQUIRE_2FA, shielded, version: VERSION, ...(orgInfo ?? {}), pendingApp: s?.session.pendingApp ?? null, invites: s ? store.invitesForEmail(s.user.email) : [], link: link && !s ? { email: link.email } : null, adminPending: s && isAdminUser(s.user) ? store.list().filter((x) => x.kind === "web" && !x.verified && x.verifyRequest?.status === "pending").length : 0, bashcloud: !s ? (process.env.LUCENT_BASHCLOUD_URL ?? "").trim().replace(/\/+$/, "") || null : null });
     return true;
   }
 

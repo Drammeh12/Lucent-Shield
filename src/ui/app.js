@@ -1148,6 +1148,7 @@
   }
 
   // ---------- login ----------
+  let BASHCLOUD = null; // Bash Cloud's address, when this Lucent Shield is linked to it
   // The brand side of the log in and sign up pages: the logo, the turning shield, and what Lucent Shield does.
   const EMBLEM = `<div class="emblem" aria-hidden="true"><div class="sweep"></div><div class="orb o1"><i></i></div><div class="orb o2"><i></i></div><div class="halo"></div><img src="/logo-mark.png" alt=""></div>`;
   function authFrame(inner) {
@@ -1176,6 +1177,9 @@
       <h1>${signup ? "Create your account" : "Log in to Lucent Shield"}</h1>
       <p>${signup ? "Scan the code and websites you own, and see exactly how to fix what is exposed." : "Welcome back. Log in to see your assets."}</p>
       ${link ? `<div class="pnl note-pnl">${ic("server", 16)}<div>You already have a Lucent Shield account with <b>${esc(link.email)}</b>. Log in once to link it to your Bash Cloud account. After that, Bash Cloud signs you in.</div></div>` : ""}
+      ${BASHCLOUD && !link ? `<a class="bcbtn" href="${esc(BASHCLOUD)}/?to=lucent-shield"><img src="/bashcloud-mark.svg" alt="">Continue with Bash Cloud</a>
+        <div class="bcnote">Hosting on Bash Cloud? Use your Bash Cloud account: no new password.</div>
+        <div class="or"><span>or ${signup ? "create an account with email" : "log in with email"}</span></div>` : ""}
       <form id="authForm" novalidate>
         ${signup ? `<label class="lf">Name<input name="name" autocomplete="name" maxlength="80" required></label>` : ""}
         <label class="lf">Email<input type="email" name="email" autocomplete="email" maxlength="254" required></label>
@@ -1389,6 +1393,7 @@
       ME = a.user; ADMIN = !!a.user?.admin; SHIELDED = !!a.shielded;
       ORG = a.org || null; ROLE = a.role || null; PERMS = a.permissions || []; ORGS = a.orgs || []; INVITES = a.invites || []; DEPTS = a.departments || null; APP_VERSION = a.version || "";
       if (!ADMIN && VIEW === "admin") VIEW = "overview";
+      BASHCLOUD = a.bashcloud || null;
       if (!a.authed) loginView(a.signups, a.link ? "login" : "login", a.link);
       else if (a.twoStepRequired && !a.user.twoStep) setupTwoStepView();
       else if (a.pendingApp) W.protectView(a.pendingApp, (assetId) => { if (assetId) FOCUS = assetId; VIEW = "dashboard"; start(); });

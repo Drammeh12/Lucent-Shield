@@ -905,3 +905,12 @@ pre.cmd { background: #04070d; border: 1px solid var(--line); border-radius: 8px
 .co-guide p { margin: 4px 0 0; color: var(--muted); font-size: 13.5px; }
 .co-guide .arow2 { margin-bottom: 0; }
 .co-guide a.ghost { text-decoration: none; display: inline-flex; align-items: center; }
+
+/* Continue with Bash Cloud */
+.login .bcbtn { display: flex; align-items: center; justify-content: center; gap: 10px; width: 100%; padding: 12px 14px; border-radius: 12px;
+  background: #fff; color: #0b1220; font-weight: 700; font-size: 14.5px; text-decoration: none; border: 1px solid #fff; }
+.login .bcbtn:hover { filter: brightness(.94); }
+.login .bcbtn img { width: 22px; height: 22px; }
+.login .bcnote { color: var(--faint); font-size: 12px; margin: 8px 0 4px; }
+.login .or { display: flex; align-items: center; gap: 10px; color: var(--faint); font-size: 12px; margin: 14px 0 16px; }
+.login .or::before, .login .or::after { content: ""; flex: 1; height: 1px; background: var(--line); }

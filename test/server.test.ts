@@ -353,6 +353,41 @@ test("too many new accounts from one address are refused", async () => {
   assert.equal((await signup({ name: "Dave", email: "dave@example.com", password: "Dave-Long-Password-1" })).status, 429);
 });
 
+test("the admin can switch an account off and on, reset its two-step and delete it, never the admin's own", async () => {
+  // Carol signed up in the test before; no new sign-ups here (the per-address limit is reached).
+  const CAROL = { email: "carol@example.com", password: "Carol-Long-Password-1" };
+  const login = await fetch(base + "/api/login", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(CAROL) });
+  assert.equal(login.status, 200);
+  const carol = (login.headers.get("set-cookie") ?? "").split(";")[0];
+  const id = (await call("/api/admin/overview")).data.users.find((u: any) => u.email === CAROL.email).id;
+  const act = (what: string, body: object = {}, headers?: Record<string, string>) => call(`/api/admin/users/${id}/${what}`, { method: "POST", body, headers });
+
+  assert.equal((await act("disable", { reason: "test" }, { cookie: alice })).status, 403, "a customer cannot do this");
+  assert.equal((await act("disable", {})).status, 400, "switching off needs a reason");
+  assert.equal((await act("disable", { reason: "report of misuse" })).status, 200);
+  assert.equal((await call("/api/auth", { headers: { cookie: carol } })).data.authed, false, "signed out at once");
+  const refused = await call("/api/login", { method: "POST", body: { email: CAROL.email, password: CAROL.password }, auth: false });
+  assert.equal(refused.status, 403);
+  assert.match(refused.data.error, /switched off/);
+  const listed = (await call("/api/admin/overview")).data.users.find((u: any) => u.email === CAROL.email);
+  assert.equal(listed.disabled.reason, "report of misuse");
+
+  assert.equal((await act("enable")).status, 200);
+  assert.equal((await call("/api/login", { method: "POST", body: { email: CAROL.email, password: CAROL.password }, auth: false })).status, 200);
+  assert.equal((await act("reset-2fa", { reason: "lost phone" })).status, 200);
+
+  assert.equal((await act("delete", { confirm: "someone@else.com" })).status, 400, "the email must be typed to delete");
+  assert.equal((await act("delete", { confirm: CAROL.email })).status, 200);
+  assert.equal((await call("/api/admin/overview")).data.users.some((u: any) => u.email === CAROL.email), false);
+
+  const me = (await call("/api/admin/overview")).data.users.find((u: any) => u.admin).id;
+  for (const what of ["disable", "delete", "reset-2fa"]) {
+    assert.equal((await call(`/api/admin/users/${me}/${what}`, { method: "POST", body: { reason: "x", confirm: ADMIN_EMAIL } })).status, 400, `cannot ${what} the admin`);
+  }
+  const ledger = JSON.stringify((await call("/api/admin/overview")).data);
+  assert.ok(ledger.length > 0);
+});
+
 test("an account can delete itself and everything it owns", async () => {
   const h = { cookie: bob };
   const site = (await call("/api/assets", { method: "POST", body: { name: "bob-site", kind: "web", target: "https://bob.example", authorized: true }, headers: h })).data.asset;

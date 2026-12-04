@@ -4,7 +4,7 @@ import { store, publicUser } from "../store.ts";
 import { isAdminUser, ADMIN_EMAIL } from "../access.ts";
 import { json, readBody } from "../http.ts";
 import { entitlement, quote, editionInfo, editions, extendPlan } from "../plans.ts";
-import { activeSessions } from "../sessions.ts";
+import { activeSessions, endSessionsOf } from "../sessions.ts";
 import { verify } from "../ledger.ts";
 import { keyStatus, rotate } from "../oidc.ts";
 import { connectionStatus } from "../bashcloud.ts";
@@ -46,7 +46,7 @@ async function overview() {
     },
     verifyRequests: assets.filter((a) => a.kind === "web" && !a.verified && a.verifyRequest?.status === "pending")
       .map((a) => ({ id: a.id, name: a.name, target: a.target, org: orgName.get(a.orgId ?? "") ?? null, owner: users.find((u) => u.id === a.ownerId)?.email ?? null, ...a.verifyRequest })),
-    users: users.map((u) => ({ ...publicUser(u), admin: isAdminUser(u), orgs: store.orgsFor(u.id).length, bashCloud: store.identitiesOf(u.id).some((i) => i.provider === "bashcloud") })),
+    users: users.map((u) => ({ ...publicUser(u), disabled: u.disabled ?? null, admin: isAdminUser(u), orgs: store.orgsFor(u.id).length, bashCloud: store.identitiesOf(u.id).some((i) => i.provider === "bashcloud") })),
     orgs: orgs.map((o) => {
       const e = entitlement(o, false);
       return { id: o.id, name: o.name, kind: o.kind, members: store.members(o.id).length, assets: assets.filter((a) => a.orgId === o.id).length, planName: e.name, planCode: e.code, planEnds: e.endsAt, trial: o.trial ?? null, bashCloud: e.bashCloud, createdAt: o.createdAt };
@@ -118,6 +118,46 @@ export async function adminRoutes(ctx: Ctx): Promise<boolean> {
     return true;
   }
   if (path === "/api/admin/overview" && method === "GET") { json(res, 200, await overview()); return true; }
+
+  // Account actions for support and abuse reports. The admin never sees what a person scanned
+  // or found: only the account itself can be reset, switched off or deleted. Every action is
+  // recorded in the ledger. The admin's own account is protected from these.
+  const ua = path.match(/^\/api\/admin\/users\/([0-9a-f-]{36})\/(reset-2fa|disable|enable|delete)$/);
+  if (ua && method === "POST") {
+    const target = store.user(ua[1]);
+    if (!target) { json(res, 404, { error: "No such account." }); return true; }
+    if (target.id === user.id || isAdminUser(target)) { json(res, 400, { error: "You cannot do this to the admin account." }); return true; }
+    const body = await readBody(req);
+    const reason = String(body.reason ?? "").trim().slice(0, 300);
+    const act = ua[2];
+    if (act === "reset-2fa") {
+      store.disableTotp(target.id);
+      endSessionsOf(target.id);
+      store.logLogin({ ip: ctx.ip, email: target.email, event: "2fa-reset-by-admin", ok: true });
+      audit(ctx, "admin.mfa-reset", target.email, { user: target.id, reason });
+      json(res, 200, { ok: true, message: `Two-step login removed for ${target.email}. They can log in with their password and set it up again.` }); return true;
+    }
+    if (act === "disable") {
+      if (!reason) { json(res, 400, { error: "Give a reason. It is recorded in the ledger." }); return true; }
+      store.setDisabled(target.id, { by: user.email, reason });
+      endSessionsOf(target.id);
+      audit(ctx, "admin.account-disabled", target.email, { user: target.id, reason });
+      json(res, 200, { ok: true, message: `${target.email} is switched off. They are signed out, cannot sign in, and their monitoring pauses.` }); return true;
+    }
+    if (act === "enable") {
+      store.setDisabled(target.id, null);
+      audit(ctx, "admin.account-enabled", target.email, { user: target.id, reason });
+      json(res, 200, { ok: true, message: `${target.email} can sign in again. Monitoring stays paused until they turn it back on.` }); return true;
+    }
+    // delete
+    if (String(body.confirm ?? "").trim().toLowerCase() !== target.email.toLowerCase()) { json(res, 400, { error: "Type the account's email address to confirm." }); return true; }
+    const result = store.deleteUser(target.id);
+    if (result.blockedBy) { json(res, 409, { error: `They are the only owner of "${result.blockedBy}", which has other members. Switch the account off instead, or have them hand over ownership.` }); return true; }
+    endSessionsOf(target.id);
+    store.logLogin({ ip: ctx.ip, email: target.email, event: "deleted-by-admin", ok: true });
+    audit(ctx, "admin.account-deleted", target.email, { user: target.id, reason, assetsDeleted: result.assets });
+    json(res, 200, { ok: true, message: `${target.email} was deleted, with ${result.assets} asset(s). The email address can sign up again.` }); return true;
+  }
 
   // Until online payment is on: after a customer pays, the admin sets their plan here.
   // The amount is worked out by the server (Bash Cloud discount included) and recorded.

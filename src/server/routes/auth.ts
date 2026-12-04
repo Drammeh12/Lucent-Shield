@@ -136,6 +136,7 @@ export async function publicRoutes(req: IncomingMessage, res: ServerResponse, pa
     store.logLogin({ ip, email, event: "login", ok: !!user });
     if (!user) { noteFail(ip); json(res, 401, { error: "Wrong email or password." }); return true; }
     loginFails.delete(ip);
+    if (user.disabled) { json(res, 403, { error: "This account has been switched off by the Lucent Shield team. Contact support if you think this is a mistake." }); return true; }
     if (user.totp) { json(res, 200, { ok: true, needCode: true, ticket: newTicket(user.id) }); return true; }
     record({ action: "auth.login", orgId: store.personalOrg(user.id)?.id, actorId: user.id, actorEmail: user.email, detail: { method: "password" }, ip });
     const extra: Partial<Session> = { via: "password" };
@@ -154,6 +155,7 @@ export async function publicRoutes(req: IncomingMessage, res: ServerResponse, pa
     const t = ticket(key);
     if (!t) { json(res, 401, { error: "That took too long. Log in again." }); return true; }
     const u = store.user(t.userId);
+    if (u?.disabled) { json(res, 403, { error: "This account has been switched off by the Lucent Shield team. Contact support if you think this is a mistake." }); return true; }
     const code = String(body.code ?? "").trim().slice(0, 20);
     let ok = false, recovery = false;
     if (u?.totp && /^\d{6}$/.test(code.replace(/\s/g, ""))) {
@@ -214,6 +216,7 @@ export async function publicRoutes(req: IncomingMessage, res: ServerResponse, pa
       record({ action: "account.created", orgId: made.org.id, actorId: userId, actorEmail: p.email, detail: { method: "Bash Cloud single sign-on" }, ip });
     }
     const user = store.user(userId)!;
+    if (user.disabled) { json(res, 403, { error: "This account has been switched off by the Lucent Shield team. Contact support if you think this is a mistake." }); return true; }
     const org = store.personalOrg(user.id)!;
     const trial = startBashCloudTrial(org, user.email, p.sub);
     if (!store.org(org.id)!.bashCloud) store.updateOrg(org.id, (o) => { o.bashCloud = { since: new Date().toISOString(), host: p.app ? new URL(p.app.url).hostname : "" }; });

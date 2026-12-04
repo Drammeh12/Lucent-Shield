@@ -27,7 +27,7 @@ export function sessionOf(req: IncomingMessage): { token: string; session: Sessi
   if (!session) return null;
   if (session.expiry < Date.now()) { sessions.delete(token); return null; }
   const user = store.user(session.userId);
-  if (!user) { sessions.delete(token); return null; }
+  if (!user || user.disabled) { sessions.delete(token); return null; }
   return { token, session, user };
 }
 

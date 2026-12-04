@@ -914,3 +914,8 @@ pre.cmd { background: #04070d; border: 1px solid var(--line); border-radius: 8px
 .login .bcnote { color: var(--faint); font-size: 12px; margin: 8px 0 4px; }
 .login .or { display: flex; align-items: center; gap: 10px; color: var(--faint); font-size: 12px; margin: 14px 0 16px; }
 .login .or::before, .login .or::after { content: ""; flex: 1; height: 1px; background: var(--line); }
+
+/* admin: account actions */
+.adm-table td.uacts { white-space: nowrap; }
+.adm-table td.uacts button { margin-right: 6px; }
+.adm-table td.uacts button.danger { color: var(--red, #f87171); }

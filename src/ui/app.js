@@ -971,8 +971,32 @@
   const yes = (on, good = true) => `<span class="tag ${on === good ? "secure" : "exposed"}">${on ? "On" : "Off"}</span>`;
 
   function EVENT_LABEL(l) {
-    const t = { signup: ["Account created", "Sign-up refused"], login: ["Password accepted", "Refused"], code: ["Logged in with code", "Wrong code"], recovery: ["Used a recovery code", "Wrong recovery code"], "2fa-on": ["Two-step turned on", ""], "2fa-off": ["Two-step turned off", ""], deleted: ["Account deleted", ""] }[l.event] || ["Logged in", "Refused"];
+    const t = { signup: ["Account created", "Sign-up refused"], login: ["Password accepted", "Refused"], code: ["Logged in with code", "Wrong code"], recovery: ["Used a recovery code", "Wrong recovery code"], "2fa-on": ["Two-step turned on", ""], "2fa-off": ["Two-step turned off", ""], deleted: ["Account deleted", ""], "2fa-reset-by-admin": ["Two-step reset by admin", ""], "deleted-by-admin": ["Deleted by admin", ""] }[l.event] || ["Logged in", "Refused"];
     return l.ok ? t[0] : t[1];
+  }
+
+  // Support and abuse reports: reset two-step, switch an account off or on, or delete it.
+  // The admin acts on the account only; what the person scanned stays private.
+  async function accountAction(id, email, act) {
+    const who = `<b>${esc(email)}</b>`;
+    const reasonField = (ph) => `<label class="lf">Reason (recorded in the ledger)<input id="uaReason" maxlength="300" placeholder="${esc(ph)}"></label>`;
+    const box = {
+      "reset-2fa": { title: "Reset two-step login", body: `<p>Removes the authenticator from ${who}. They log in with their password and set it up again. Only do this after confirming it is really them, for example by email from that address.</p>${reasonField("For example: lost their phone, confirmed by email")}<label class="chk2"><input type="checkbox" id="cbAuth"><span>I have confirmed this request comes from the account owner.</span></label>`, go: "Reset two-step", needCheck: true },
+      disable: { title: "Switch this account off", body: `<p>${who} is signed out and cannot sign in, and their monitoring pauses. Nothing is deleted, and you can switch it back on.</p>${reasonField("For example: report of scanning sites they do not own")}`, go: "Switch off" },
+      enable: { title: "Switch this account on", body: `<p>${who} can sign in again. Their monitoring stays paused until they turn it back on.</p>${reasonField("For example: report checked, no problem found")}`, go: "Switch on" },
+      delete: { title: "Delete this account", body: `<p>Deletes ${who} and everything in their personal workspace. This cannot be undone. The ledger keeps its record.</p><label class="lf">Type the email address to confirm<input id="uaConfirm" maxlength="254" autocomplete="off"></label>`, go: "Delete account" },
+    }[act];
+    if (!box) return;
+    if (!(await confirmBox(box))) return;
+    // confirmBox keeps the text field's value: the reason, or for delete the typed email
+    const reason = act === "delete" ? "" : LAST_INPUT;
+    const confirmText = act === "delete" ? LAST_INPUT : "";
+    if (act === "disable" && !reason.trim()) return alert("Give a reason: it is recorded in the ledger.");
+    try {
+      const r = await api(`/api/admin/users/${id}/${act}`, { method: "POST", body: { reason, confirm: act === "delete" ? confirmText : undefined } });
+      alert(r.message || "Done.");
+    } catch (ex) { alert(ex.message); }
+    loadAdmin();
   }
 
   async function reviewOwnership(id, approve) {
@@ -1070,8 +1094,8 @@
       </div>
       <div class="pnl adm-block">
         <div class="ph"><h3>${ic("key", 16)} Accounts</h3></div>
-        ${d.users.length ? `<div class="adm-table"><table><thead><tr><th>Name</th><th>Email</th><th>Created</th><th>Last login</th><th>Two-step</th><th>Organisations</th><th>Bash Cloud</th><th>Scans</th></tr></thead><tbody>
-          ${d.users.map((u) => `<tr><td><b>${esc(u.name)}</b>${u.admin ? ` <span class="tag secure">Admin</span>` : ""}</td><td>${esc(u.email)}</td><td>${new Date(u.createdAt).toLocaleDateString()}</td><td>${u.lastLoginAt ? timeAgo(u.lastLoginAt) : "never"}</td><td>${u.twoStep ? "On" : "Off"}</td><td>${u.orgs}</td><td>${u.bashCloud ? "Linked" : ""}${u.passwordless ? " (signs in through it)" : ""}</td><td>${u.scans || 0}</td></tr>`).join("")}
+        ${d.users.length ? `<div class="adm-table"><table><thead><tr><th>Name</th><th>Email</th><th>Created</th><th>Last login</th><th>Two-step</th><th>Organisations</th><th>Bash Cloud</th><th>Scans</th><th>Status</th><th>Actions</th></tr></thead><tbody>
+          ${d.users.map((u) => `<tr><td><b>${esc(u.name)}</b>${u.admin ? ` <span class="tag secure">Admin</span>` : ""}</td><td>${esc(u.email)}</td><td>${new Date(u.createdAt).toLocaleDateString()}</td><td>${u.lastLoginAt ? timeAgo(u.lastLoginAt) : "never"}</td><td>${u.twoStep ? "On" : "Off"}</td><td>${u.orgs}</td><td>${u.bashCloud ? "Linked" : ""}${u.passwordless ? " (signs in through it)" : ""}</td><td>${u.scans || 0}</td><td>${u.disabled ? `<span class="tag exposed" title="${esc(u.disabled.reason)}">Switched off</span>` : `<span class="tag secure">Active</span>`}</td><td class="uacts">${u.admin ? "" : `${u.twoStep ? `<button class="ghost small" data-ua="reset-2fa" data-uid="${u.id}" data-email="${esc(u.email)}">Reset two-step</button>` : ""}${u.disabled ? `<button class="ghost small" data-ua="enable" data-uid="${u.id}" data-email="${esc(u.email)}">Switch on</button>` : `<button class="ghost small" data-ua="disable" data-uid="${u.id}" data-email="${esc(u.email)}">Switch off</button>`}<button class="ghost small danger" data-ua="delete" data-uid="${u.id}" data-email="${esc(u.email)}">Delete</button>`}</td></tr>`).join("")}
         </tbody></table></div>` : `<div class="empty">No accounts yet.</div>`}
       </div>
       <div class="pnl adm-block">
@@ -1128,6 +1152,7 @@
       loadAdmin();
     }; });
     el.querySelectorAll("[data-vr]").forEach((b) => { b.onclick = () => reviewOwnership(b.closest(".vr").dataset.id, b.dataset.vr === "approve"); });
+    el.querySelectorAll("[data-ua]").forEach((b) => { b.onclick = () => accountAction(b.dataset.uid, b.dataset.email, b.dataset.ua); });
     loadKeyBox(el);
   }
 

@@ -102,6 +102,11 @@ async function tick(): Promise<void> {
   running = true;
   try {
     // An organisation whose trial or plan ended without monitoring: pause it and say so. Results are kept.
+    // An account the admin switched off: its monitoring pauses too.
+    for (const a of store.list().filter((x) => x.monitor && x.orgId && store.user(x.ownerId)?.disabled)) {
+      store.setMonitor(a.id, false);
+      record({ action: "monitoring.paused", orgId: a.orgId!, target: a.target, detail: { asset: a.id, reason: "owner account switched off by the admin" } });
+    }
     for (const a of store.list().filter((x) => x.monitor && x.orgId)) {
       const org = store.org(a.orgId!);
       if (!org || monitorActive(entitlement(org, ownerIsAdmin(a)))) continue;

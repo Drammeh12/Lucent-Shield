@@ -33,6 +33,9 @@ export interface User {
   totpPending?: { secret: string; at: string };
   /** Signs in through Bash Cloud only (no Lucent Shield password). */
   passwordless?: boolean;
+  /** Switched off by the platform admin (after a report, for example): cannot sign in, and its
+   *  monitoring pauses. Nothing is deleted; the admin can switch it back on. */
+  disabled?: { at: string; by: string; reason: string };
 }
 
 /** What is safe to send to a browser about a user. */
@@ -211,6 +214,9 @@ export const store = {
   },
   enableTotp(id: string, secret: string, recovery: string[], step: number): void {
     this.updateUser(id, (u) => { u.totp = { secret, lastStep: step, recovery, enabledAt: now() }; delete u.totpPending; });
+  },
+  setDisabled(id: string, info: { by: string; reason: string } | null): void {
+    this.updateUser(id, (u) => { if (info) u.disabled = { at: now(), ...info }; else delete u.disabled; });
   },
   disableTotp(id: string): void {
     this.updateUser(id, (u) => { delete u.totp; delete u.totpPending; });
@@ -548,7 +554,7 @@ export const store = {
       ?? parse<any>(db.prepare("SELECT doc FROM authorizations WHERE asset_id = ? ORDER BY id DESC LIMIT 1").get(assetId) as any);
   },
   /** Sign-in history for the admin view. Never stores passwords. */
-  logLogin(entry: { ip: string; email: string; event: "login" | "signup" | "code" | "recovery" | "2fa-on" | "2fa-off" | "deleted" | "sso"; ok: boolean }): void {
+  logLogin(entry: { ip: string; email: string; event: "login" | "signup" | "code" | "recovery" | "2fa-on" | "2fa-off" | "deleted" | "sso" | "2fa-reset-by-admin" | "deleted-by-admin"; ok: boolean }): void {
     const at = now();
     db.prepare("INSERT INTO logins (at, doc) VALUES (?, ?)").run(at, JSON.stringify({ ...entry, at }));
   },

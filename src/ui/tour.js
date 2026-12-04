@@ -51,12 +51,12 @@
       {
         title: "Create your account",
         pose: "point",
-        say: "First, create your account. Type your name, your email and a password of at least ten characters. Tick the box to agree to the Terms, which also means you promise to scan only what you own or are allowed to test. Then press Create account.",
+        say: "First, create your account. Type your name, your email and a password of at least ten characters. Tick the box to agree to the Terms, which also means you promise to scan only what you own or are allowed to test. Then press Create account. Hosting on Bash Cloud? Tap Continue with Bash Cloud instead: Bash Cloud signs you in, with no new password.",
         async build(screen, api) {
           const name = field("Name"), email = field("Email"), pass = field("Password");
           const agree = check("I agree to the Terms and will only scan what I own or am authorised to test.");
           const go = btn("Create account");
-          screen.append(bar(), body(el("div", { class: "ls-h", text: "Create your account" }), name.box, email.box, pass.box, agree, go));
+          screen.append(bar(), body(el("div", { class: "ls-h", text: "Create your account" }), btn("Continue with Bash Cloud", "ghost"), name.box, email.box, pass.box, agree, go));
           await api.wait(700);
           await api.type(name.v, "Amaka Obi", 60);
           await api.type(email.v, "amaka@myshop.ng", 45);
@@ -131,7 +131,7 @@
       {
         title: "Prove you own the website",
         pose: "think",
-        say: "For a website, you prove you own it once, so nobody can use Lucent Shield to scan someone else's site. Pick one way. Upload a small file we give you to your website, or add a short text record in your domain's DNS settings. Not technical? Choose Ask our team, and a person will check it with you. You can also email the steps to your developer.",
+        say: "For a website, you prove you own it once, so nobody can use Lucent Shield to scan someone else's site. Pick one way. Upload a small file we give you to your website, or add a short text record in your domain's DNS settings. Not technical? Choose Ask our team, and a person will check it with you. You can also email the steps to your developer. And if your site is hosted on Bash Cloud, you skip this step completely: Bash Cloud already knows the site is yours.",
         async build(screen, api) {
           const file = el("div", { class: "on" }, el("b", { text: "Upload a file" }), "Change your site's files");
           const dns = el("div", {}, el("b", { text: "Add a DNS record" }), "Change domain settings");
@@ -213,12 +213,13 @@
       {
         title: "Shielded on Bash Cloud",
         pose: "cheer",
-        say: "Host your site on Bash Cloud and it is also shielded. Every visit passes through Lucent Shield first: attacks like SQL injection are blocked, secret files stay private, password guessing is slowed down, and the missing security headers are added. Your padlock says Shielded, and you can show a live badge on your site.",
+        say: "Host your site on Bash Cloud and it is also shielded. The moment your app goes live, tap Protect it now, and it is connected in one step. Every visit then passes through Lucent Shield first. Attacks like SQL injection are blocked, in the address and in what people type into forms. Secret files stay private, password guessing and floods are slowed down, and anyone who keeps attacking is shut out for an hour. The missing security headers are added too. Your padlock says Shielded, and you can show a live badge on your site.",
         async build(screen, api) {
           const url = el("div", { class: "ls-row ls-url" }, el("span", { class: "sl", text: "🛡" }), el("b", { text: "myshop.apps.bashcloud.io" }), el("span", { class: "sl", text: "🛡" }));
-          const rows = [["r", "Blocked: SQL injection", "GET /item?id=1 UNION SELECT…"], ["r", "Blocked: secret file", "GET /.env"], ["a", "Slowed: password guessing", "11 log-in tries in 5 minutes"]].map(([d, t, m]) => hidden(row(d, t, m, "Blocked", "g")));
+          const rows = [["r", "SQL injection", "GET /item?id=1 UNION…", "Blocked"], ["r", "Script in a form", "POST /contact", "Blocked"], ["a", "Password guessing", "11 tries in 5 minutes", "Slowed"], ["r", "Repeat attacker", "5 attacks in 10 minutes", "Shut out 1 h"]].map(([d, t, m, tag]) => hidden(row(d, t, m, tag, "g")));
           const lk = lock("green closed");
-          screen.append(bar("Lucent Shield"), body(url, lk, el("div", { class: "ls-word", text: "SHIELDED" }), ...rows));
+          lk.style.zoom = "0.5"; // smaller here, so every blocked attempt fits on the screen
+          screen.append(bar("Lucent Shield · Shielded"), body(url, lk, ...rows));
           await api.wait(900);
           for (const r of rows) await api.reveal(r, 650);
         },
@@ -245,6 +246,23 @@
           await api.wait(1200);
           await api.tap(b);
           await api.tap(again);
+        },
+      },
+      {
+        title: "Why Lucent Shield",
+        pose: "point",
+        say: "So why Lucent Shield? It checks both your code and your live site. It explains every problem in plain words, with the fix right beside it. It keeps watching after the first scan. On Bash Cloud, it blocks attacks live and adds the security headers your site is missing. It only ever tests what you own, and every action is recorded in a ledger nobody can quietly change. And it is priced in naira, for African businesses.",
+        async build(screen, api) {
+          const rows = [
+            ["g", "Code and live site", "White box and black box"],
+            ["g", "Plain words, real fixes", "The fix beside every problem"],
+            ["g", "Keeps watching", "Checks again every few hours"],
+            ["g", "Blocks attacks live", "On Bash Cloud: forms, floods, headers"],
+            ["g", "Only what you own", "Permission and ownership, recorded"],
+            ["g", "Priced for Africa", "Plans from ₦5,000 a month"],
+          ].map(([d, t, m]) => hidden(row(d, t, m)));
+          screen.append(bar("Why Lucent Shield"), body(...rows));
+          for (const r of rows) await api.reveal(r, 600);
         },
       },
       {

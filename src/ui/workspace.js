@@ -440,8 +440,9 @@ window.LucentWorkspace = function (h) {
       <div class="pill"><span class="d"></span>From Bash Cloud</div>
       <h1>Let's protect your application</h1>
       <div class="appcard"><div class="ac-ic">${ic("globe", 22)}</div><div><b>${esc(app.name)}</b><div class="mono sub">${esc(app.url)}</div>${app.commit ? `<div class="sub">Version ${esc(String(app.commit).slice(0, 7))}${app.branch ? ` on ${esc(app.branch)}` : ""}</div>` : ""}</div></div>
-      <p>Lucent Shield will register this app, assess it from the outside, and keep monitoring it. Apps you deploy on Bash Cloud later are connected and assessed the same way. Bash Cloud vouches that you own it, so there is nothing to verify.</p>
-      <label class="agree"><input type="checkbox" id="pAgree"><span>I own this application and permit Lucent Shield to assess it, and the apps I deploy on Bash Cloud from now on, using read-only checks. This permission is recorded.</span></label>
+      <p>Lucent Shield will register this app, assess it from the outside, and keep monitoring it. Apps you deploy on Bash Cloud later are connected and assessed the same way, without asking again. Bash Cloud vouches that you own it, so there is nothing to verify.</p>
+      <div class="pnl note-pnl">${ic("server", 16)}<div><b>What Bash Cloud shares with Lucent Shield.</b> Your app's name, address and domains; its repository address, branch and deployed version; failed deployments and crashes; and a summary of the attacks the shield blocked. Not your code, your database, your secrets or your visitors' data. Lucent Shield reads your code only if you add the repository yourself, and never changes your app unless you allow repairs in Bash Cloud.</div></div>
+      <label class="agree"><input type="checkbox" id="pAgree"><span>I own this application and permit Lucent Shield to assess it, and the apps I deploy on Bash Cloud from now on, using read-only checks, as set out in the <a href="/terms" target="_blank" rel="noopener">terms</a>. This permission is recorded.</span></label>
       <div class="arow"><button class="ghost" id="pLater" type="button">Maybe later</button><button class="btn" id="pGo" type="button" disabled>Integrate application</button></div>
       <ol class="steps" id="pSteps" hidden></ol>
       <div class="err" id="pErr" role="alert"></div>

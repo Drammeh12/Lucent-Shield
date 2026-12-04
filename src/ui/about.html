@@ -48,18 +48,6 @@
 
   <p class="lead">Most security tools hand you a wall of jargon and leave you to figure out what it means. Lucent Shield does the opposite. It watches your websites and your code, tells you in plain words what is exposed, and spells out exactly how to fix it. Sites hosted on Bash Cloud are also shielded: attacks are stopped before they reach them.</p>
 
-  <h2>Why choose Lucent Shield</h2>
-  <ul class="why">
-    <li><b>Your code and your live site, in one place</b>White box reads your code for leaked secrets, risky code and outdated packages. Black box checks your live site the way an attacker sees it: security headers, HTTPS certificates, cookies, exposed files, and email spoofing protection (SPF and DMARC).</li>
-    <li><b>Plain words, with the fix beside every problem</b>No wall of jargon. Each finding says where it is, what it means, and the exact steps to fix it, ready to send to your developer. Download a full assessment report as a PDF.</li>
-    <li><b>It keeps watching</b>Press Monitor and it checks again every few hours, alerting you the moment something gets worse, and again when it is fixed.</li>
-    <li><b>Blocks attacks live on Bash Cloud</b>SQL, script and command injection are stopped, in the address and in what people type into forms. Secret files stay private, password guessing and floods are slowed down, anyone who keeps attacking is shut out for an hour, and missing security headers are added.</li>
-    <li><b>One tap from Bash Cloud</b>The moment your app goes live, tap Protect it now. Bash Cloud signs you in with no new password and vouches that the site is yours, so there are no ownership steps. Every new deploy is checked automatically.</li>
-    <li><b>Only what you own, always on the record</b>It only tests what you own or may test, with your permission recorded every time. Every action goes into a Trust Ledger that nobody can quietly change.</li>
-    <li><b>Ready for teams</b>Organisations, roles and departments, two-step login with recovery codes, and support from a real person when you need ownership checked by hand.</li>
-    <li><b>Priced for Africa</b>Plans from ₦5,000 a month, with 14 days free to start, and 30 days free plus 25% off for Bash Cloud customers.</li>
-  </ul>
-
   <h2>What it does</h2>
   <div class="grid">
     <div class="card"><h3>White-box scanning</h3><p>Point it at your own code and it looks for leaked secrets, risky patterns, and dependencies with known vulnerabilities.</p></div>
@@ -71,10 +59,13 @@
   <h2>Monitored, or shielded</h2>
   <p>We are careful about what we promise, so here is exactly what you get.</p>
   <div class="grid">
-    <div class="card"><h3>Any website or code: monitored</h3><p>Lucent Shield finds the weaknesses, tells you how to fix each one, and keeps watching. Your site becomes safer when you or your developer apply the fixes. Monitoring does not change your site and does not block attackers.</p></div>
-    <div class="card"><h3>Sites hosted on Bash Cloud: shielded</h3><p>Every visit passes through Lucent Shield before it reaches your site. It blocks common attacks such as SQL injection, script injection and path traversal, in the address and in what people type into forms and send to APIs. It never serves secret files like <code>.env</code> or <code>.git</code>, slows down password guessing and floods, shuts out anyone who keeps attacking for an hour, hides your server version and adds the security headers your site is missing. You can watch every blocked attempt and show a live "Shielded by Lucent Shield" badge.</p></div>
+    <div class="card"><h3>Any website or code: monitored</h3><p>Lucent Shield finds the weaknesses, tells you how to fix each one, and keeps watching. Your site becomes safer when you or your developer apply the fixes. Monitoring does not change your site and does not block attackers, because visits to it do not pass through us. It reads your code only when you give it access for a white-box scan.</p></div>
+    <div class="card"><h3>Sites hosted on Bash Cloud: shielded</h3><p>Every visit passes through Lucent Shield before it reaches your site. It blocks common attacks such as SQL injection, script injection and path traversal, in the address and in what people type into forms and send to APIs. It never serves secret files like <code>.env</code> or <code>.git</code>, slows down password guessing and floods, shuts out anyone who keeps attacking (for an hour with a warning, then for good), hides your server version and adds the security headers your site is missing. You can watch every blocked attempt and show a live "Shielded by Lucent Shield" badge.</p></div>
   </div>
   <p>The shield is a strong first line, not a replacement for fixing your site: it reads forms and API messages but not file uploads, and no filter catches every trick, so keep your code up to date and use the scans to fix the causes. A green padlock means our checks found nothing serious at the last scan. No tool can promise that a site cannot be hacked, and we never will.</p>
+
+  <h2>What Bash Cloud shares with Lucent Shield</h2>
+  <p>When you open Lucent Shield from Bash Cloud, your app is already there: Bash Cloud vouches that it is yours, so there is nothing to prove, and with one recorded permission Lucent Shield scans it, keeps monitoring it, and does the same for every app you deploy later. To do that, Bash Cloud shares your app's name, address and domains, its repository address, branch and deployed version, failed deployments and crashes, and a summary of the attacks the shield blocked. It does not share your code, your database, your secrets or your visitors' data. Lucent Shield never changes your app unless you allow repairs in Bash Cloud. The details are in our <a href="/terms">terms</a>.</p>
 
   <h2>Plans</h2>
   <p>Every new account gets 14 days free, with 50 scans and monitoring for 3 assets. After the trial you move to Community (3 scans a month, no monitoring) unless you choose a plan, and nothing is deleted: your findings, reports and Trust Ledger stay yours. Plans start at ₦5,000 a month (or $4 by card): Starter, Professional and Business, monthly or yearly (a year costs 10 months). Enterprise, Sovereign (installed on your own servers) and MSSP are set up by agreement.</p>
@@ -88,6 +79,20 @@
 
   <h2>Who builds it</h2>
   <p>Lucent Shield is a product of Bash Lucent, where we build, deploy, and secure real software for real people. It sits alongside our other work, from Bash Cloud to Naija Campus, under one simple idea: good technology should protect the people who use it.</p>
+
+  <h2>Why use Lucent Shield</h2>
+  <ul class="why">
+    <li><b>Your code and your live site, in one place</b>White box reads your code for leaked secrets, risky code and outdated packages. Black box checks your live site the way an attacker sees it: security headers, HTTPS certificates, cookies, exposed files, and email spoofing protection (SPF and DMARC).</li>
+    <li><b>Plain words, with the fix beside every problem</b>No wall of jargon. Each finding says where it is, what it means, and the exact steps to fix it, ready to send to your developer. Download a full assessment report as a PDF.</li>
+    <li><b>It keeps watching</b>Press Monitor and it checks again every few hours, alerting you the moment something gets worse, and again when it is fixed.</li>
+    <li><b>Blocks attacks live on Bash Cloud</b>SQL, script and command injection are stopped, in the address, in cookies and in what people type into forms. Secret files stay private, password guessing and floods are slowed down, and missing security headers are added.</li>
+    <li><b>Attackers do not get a second chance</b>Attack a site repeatedly and you are shut out for an hour, with a warning. Do it again and you are blocked from that site for good, by network address and by a private mark in your browser, so switching networks does not help.</li>
+    <li><b>Built to resist the tricks</b>Attacks hidden with code comments, character codes or escapes are unmasked first; long messages are checked all the way through, not only the start; mislabelled messages are still read; and changing IPv6 address inside one connection does not escape a block.</li>
+    <li><b>One tap from Bash Cloud</b>The moment your app goes live, tap Protect it now. Bash Cloud signs you in with no new password and vouches that the site is yours, so there are no ownership steps. Every new deploy is checked automatically.</li>
+    <li><b>Only what you own, always on the record</b>It only tests what you own or may test, with your permission recorded every time. Every action goes into a Trust Ledger that nobody can quietly change.</li>
+    <li><b>Ready for teams</b>Organisations, roles and departments, two-step login with recovery codes, and support from a real person when you need ownership checked by hand.</li>
+    <li><b>Priced for Africa</b>Plans from ₦5,000 a month, with 14 days free to start, and 30 days free plus 25% off for Bash Cloud customers.</li>
+  </ul>
 
   <a class="btn" href="/">Open the dashboard</a>
 

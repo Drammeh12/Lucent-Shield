@@ -919,3 +919,6 @@ pre.cmd { background: #04070d; border: 1px solid var(--line); border-radius: 8px
 .adm-table td.uacts { white-space: nowrap; }
 .adm-table td.uacts button { margin-right: 6px; }
 .adm-table td.uacts button.danger { color: var(--red, #f87171); }
+
+/* the honest line on the log in and sign up pages */
+.login .brandside .honest { margin: 22px 0 0; padding: 10px 0 10px 16px; border-left: 3px solid var(--cyan, #22d3ee); color: var(--muted); font-size: 14px; line-height: 1.6; max-width: 520px; }

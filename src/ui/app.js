@@ -1197,6 +1197,7 @@
             <li>${ic("check", 16)}Step-by-step fixes, and reports you can share</li>
             <li>${ic("check", 16)}Monitoring, and Shield protection for sites on Bash Cloud</li>
           </ul>
+          <p class="honest">No shield stops every attack: as software improves, so do the ways to break it. Lucent Shield finds weaknesses early, blocks the attacks it recognises, and remembers who tried.</p>
         </div>
         <div class="by">A Bash Lucent product</div>
       </aside>

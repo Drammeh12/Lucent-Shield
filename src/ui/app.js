@@ -1148,10 +1148,30 @@
   }
 
   // ---------- login ----------
+  // The brand side of the log in and sign up pages: the logo, the turning shield, and what Lucent Shield does.
+  const EMBLEM = `<div class="emblem" aria-hidden="true"><div class="sweep"></div><div class="orb o1"><i></i></div><div class="orb o2"><i></i></div><div class="halo"></div><img src="/logo-mark.png" alt=""></div>`;
+  function authFrame(inner) {
+    return `<div class="login">
+      <aside class="brandside">
+        <img class="wordmark" src="/logo-full.png" alt="Lucent Shield">
+        <div class="pitch">
+          ${EMBLEM}
+          <h2>Find what attackers can see, before they do.</h2>
+          <p>Lucent Shield scans the code and websites you own, explains every weakness in plain words, and shows you exactly how to fix it.</p>
+          <ul class="points">
+            <li>${ic("check", 16)}Scans code, websites and cloud accounts you own or may test</li>
+            <li>${ic("check", 16)}Step-by-step fixes, and reports you can share</li>
+            <li>${ic("check", 16)}Monitoring, and Shield protection for sites on Bash Cloud</li>
+          </ul>
+        </div>
+        <div class="by">A Bash Lucent product</div>
+      </aside>
+      <main class="formside"><div class="box">${inner}</div></main>
+    </div>`;
+  }
   function loginView(signupsOpen = true, mode = "login", link = null) {
     const signup = mode === "signup";
-    root.innerHTML = `<div class="login"><div class="box">
-      <div class="shieldwrap"><div class="glow"></div><div class="ring"></div><img src="/logo.png" alt="Lucent Shield"></div>
+    root.innerHTML = authFrame(`
       <div class="pill"><span class="d"></span>Protected access</div>
       <h1>${signup ? "Create your account" : "Log in to Lucent Shield"}</h1>
       <p>${signup ? "Scan the code and websites you own, and see exactly how to fix what is exposed." : "Welcome back. Log in to see your assets."}</p>
@@ -1168,8 +1188,7 @@
       <div class="watchrow">${watchBtn("watchLogin", "Watch how Lucent Shield works")}</div>
       ${SHIELDED ? `<div class="selfshield login-ss">${ic("shield", 14)} This page is shielded by Lucent Shield on Bash Cloud</div>` : ""}
       <div class="foot"><a href="/companies">For companies</a><a href="/about">About</a><a href="/terms">Terms</a><a href="/privacy">Privacy</a></div>
-      <div class="cap">Created by Bash Lucent · © 2026</div>
-    </div></div>`;
+      <div class="cap">Created by Bash Lucent · © 2026</div>`);
     document.getElementById("watchLogin").onclick = watchGuide;
     const f = document.getElementById("authForm");
     (f.name || f.email).focus();
@@ -1198,8 +1217,7 @@
 
   // Second step of logging in, for accounts with two-step login.
   function codeView(ticket, signupsOpen) {
-    root.innerHTML = `<div class="login"><div class="box">
-      <div class="shieldwrap"><div class="glow"></div><div class="ring"></div><img src="/logo.png" alt="Lucent Shield"></div>
+    root.innerHTML = authFrame(`
       <div class="pill"><span class="d"></span>Two-step login</div>
       <h1>Enter your code</h1>
       <p>Open your authenticator app and enter the 6-digit code for Lucent Shield.</p>
@@ -1208,8 +1226,7 @@
         <button class="btn" type="submit">Log in</button><div class="err" id="loginErr" role="alert"></div>
       </form>
       <div class="switch">Lost your phone? Enter one of your recovery codes instead.</div>
-      <div class="switch"><button type="button" id="codeBack">Back to log in</button></div>
-    </div></div>`;
+      <div class="switch"><button type="button" id="codeBack">Back to log in</button></div>`);
     const f = document.getElementById("codeForm"); f.code.focus();
     document.getElementById("codeBack").onclick = () => loginView(signupsOpen);
     f.onsubmit = async (e) => {

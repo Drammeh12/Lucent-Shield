@@ -423,7 +423,7 @@ window.LucentWorkspace = function (h) {
   /** Called on /sso/bashcloud#t=…: hands the signed message to the server, never keeps it in the address. */
   async function sso(token) {
     history.replaceState(null, "", "/");
-    root.innerHTML = `<div class="login"><div class="box"><div class="shieldwrap"><div class="glow"></div><div class="ring"></div><img src="/logo.png" alt=""></div><h1>Signing you in from Bash Cloud…</h1></div></div>`;
+    root.innerHTML = `<div class="login solo"><main class="formside"><div class="box"><div class="emblem small" aria-hidden="true"><div class="sweep"></div><div class="orb o1"><i></i></div><div class="halo"></div><img src="/logo-mark.png" alt=""></div><h1>Signing you in from Bash Cloud…</h1></div></main></div>`;
     try {
       const r = await api("/api/v1/sso/bashcloud", { method: "POST", body: { token } });
       if (r.needLink) return { link: r.email };

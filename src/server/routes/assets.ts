@@ -1,5 +1,6 @@
 // An organisation's assets: adding, proving ownership, scanning, monitoring,
 // reports; plus its activity, alerts and plan.
+import { liveView } from "../live.ts";
 import { resolveTxt } from "node:dns/promises";
 import { store, type Asset } from "../store.ts";
 import { scanOptionsFor } from "../access.ts";
@@ -66,7 +67,7 @@ export async function noteBashCloud(orgId: string, asset: Asset): Promise<void> 
   store.addEvent({ orgId, assetId: asset.id, assetName: asset.name, type: "verified", text: `${host} is hosted on Bash Cloud: Bash Cloud prices now apply` });
 }
 
-const strip = ({ findings, verifyToken, ...a }: Asset) => a;
+const strip = ({ findings, verifyToken, live, ...a }: Asset) => ({ ...a, live: liveView({ ...a, live, findings, verifyToken } as Asset) });
 
 export async function assetRoutes(ctx: Ctx): Promise<boolean> {
   const { req, res, path, method, user, org, admin } = ctx;

@@ -391,3 +391,6 @@ export async function scanWeb(rawUrl: string): Promise<Finding[]> {
 
   return findings;
 }
+
+/** For live monitoring (src/server/live.ts): the same guarded requests and checks a full scan uses. */
+export const liveKit = { get, readCapped, getFollowing, tlsInfo, certProblem, PROBES, HEADER_RULES };

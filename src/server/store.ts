@@ -65,6 +65,9 @@ export interface Org {
   policy?: { retentionDays?: number; automation?: { enabled: boolean; autoLow: boolean; autoMedium: boolean; criticalAssets: string[] } };
 }
 
+/** A problem live monitoring saw. node: where it shows on the map. */
+export interface LiveIssue { id: string; node: "code" | "api" | "db" | "server"; level: "red" | "amber"; title: string; detail: string; where?: string; fix: string; since: string; source: "live" | "bashcloud"; until?: string; kind?: string }
+
 export interface Asset {
   id: string;
   /** The organisation this asset belongs to. Only its members can see it. */
@@ -105,6 +108,8 @@ export interface Asset {
   provider?: "bashcloud";
   /** For apps hosted on Bash Cloud: the latest deployment it told us about. */
   deployment?: { serviceId: string; slug: string; url: string; domains: string[]; repo?: string; branch?: string; commit?: string; previousCommit?: string; deployedAt?: string; deployments: number };
+  /** Live monitoring: problems seen between full scans, each tied to a part of the map. */
+  live?: { issues: LiveIssue[]; headers?: string[] };
   /** A first scan is waiting to run in the background. */
   scanQueued?: boolean;
 }

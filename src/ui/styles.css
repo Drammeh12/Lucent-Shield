@@ -922,3 +922,30 @@ pre.cmd { background: #04070d; border: 1px solid var(--line); border-radius: 8px
 
 /* the honest line on the log in and sign up pages */
 .login .brandside .honest { margin: 22px 0 0; padding: 10px 0 10px 16px; border-left: 3px solid var(--cyan, #22d3ee); color: var(--muted); font-size: 14px; line-height: 1.6; max-width: 520px; }
+
+/* ============ live monitoring: a problem turns its part of the map red ============ */
+.herolock.alert .statusword, .hero .herolock.alert .statusword { color: var(--red); }
+/* With a problem, the map stops turning and stands upright, so the red part is easy to find and tap. */
+.herolock.alert .orbit, .herolock.alert .orbit .lbl { animation: none; }
+.herolock.alert .orbit .node.hot .lbl { animation: hotPulse 1s ease-in-out infinite; }
+.herolock .orbit .node.hot, .herolock .orbit .node.warm { pointer-events: auto; cursor: pointer; z-index: 4; }
+.herolock .orbit .node.hot .lbl { --lock: var(--red); background: #2a080c; color: #ff6b78; border-color: var(--red);
+  animation: orbSpinRev 26s linear infinite, hotPulse 1s ease-in-out infinite; }
+.herolock .orbit .node.warm .lbl { --lock: var(--amber); background: #261a05; color: var(--amber); border-color: var(--amber); }
+.herolock .orbit .wire.hot { stroke: var(--red); opacity: 1; stroke-width: 2.2; }
+.herolock .orbit .wire.warm { stroke: var(--amber); opacity: .9; }
+.herolock .orbit .node.hot:focus-visible .lbl, .herolock .orbit .node.warm:focus-visible .lbl { outline: 2px solid #fff; outline-offset: 3px; }
+@keyframes hotPulse { 0%, 100% { box-shadow: 0 0 10px -2px var(--red); } 50% { box-shadow: 0 0 30px 6px var(--red); } }
+@media (prefers-reduced-motion: reduce) { .herolock .orbit .node.hot .lbl { animation: none; box-shadow: 0 0 22px 2px var(--red); } }
+.next .liveline { display: block; margin-top: 6px; font-size: 12.5px; color: var(--muted); }
+.next.livealert { border-color: color-mix(in srgb, var(--red) 60%, transparent); background: color-mix(in srgb, var(--red) 8%, transparent); }
+.next.livealert b { color: #ff8a94; }
+.btn.danger { background: var(--red); border-color: var(--red); color: #fff; }
+.liveissue { border: 1px solid var(--line); border-left: 4px solid var(--amber); border-radius: 12px; padding: 12px 14px; margin: 12px 0; }
+.liveissue.red { border-left-color: var(--red); }
+.liveissue .lih { display: flex; align-items: center; gap: 8px; }
+.liveissue .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--amber); flex: none; }
+.liveissue.red .dot { background: var(--red); box-shadow: 0 0 10px var(--red); }
+.liveissue p { margin: 8px 0 0; }
+.liveissue .where a { word-break: break-all; }
+.liveissue .fix { color: var(--text, inherit); }

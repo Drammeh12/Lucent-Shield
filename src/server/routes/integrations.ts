@@ -10,6 +10,7 @@ import { scanOptionsFor } from "../access.ts";
 import { summary } from "../monitor.ts";
 import { runScan } from "../../engine.ts";
 import { signal } from "../detective.ts";
+import { fromBashCloud } from "../live.ts";
 import { audit, need, orgWide, sees, type Ctx } from "./ctx.ts";
 
 const eventLimit = limiter(600, 60_000);
@@ -50,11 +51,16 @@ export async function integrationPublicRoutes(req: IncomingMessage, res: ServerR
     const asset = assetId ? store.get(assetId) : undefined;
     if (!asset) { store.markEvent(id, "ignored"); json(res, 200, { ok: true, ignored: true }); return true; }
     const inc = signal({ orgId: org.id, asset, source: "bashcloud", type, data: p.data ?? {} });
+    // On the map at once, before anyone opens the incident.
+    await fromBashCloud(asset, type, p.data ?? {}).catch((e) => console.error("live:", e instanceof Error ? e.message : e));
     if (inc && inc.signals === 1) record({ action: "incident.opened", orgId: org.id, target: asset.target, detail: { incident: inc.id, title: inc.diagnosis.title, classification: inc.classification, severity: inc.severity }, ip });
     json(res, 200, { ok: true, incident: inc?.id ?? null });
     return true;
   }
   const what = applyDeployEvent(p, user, org);
+  const deployed = p.app ? store.hostedAsset("bashcloud", p.app.id, org.id) : undefined;
+  const deployedAsset = deployed ? store.get(deployed) : undefined;
+  if (deployedAsset) await fromBashCloud(deployedAsset, "deploy.succeeded", {}).catch(() => {});
   record({ action: "integration.deploy-event", orgId: org.id, target: p.app?.url ?? null, detail: { provider: "bashcloud", event: p.jti, result: what }, ip });
   json(res, 200, { ok: true, result: what });
   return true;
@@ -144,7 +150,7 @@ export async function integrationRoutes(ctx: Ctx): Promise<boolean> {
         store.setMonitor(asset.id, true);
         store.logAuthorization({ orgId: org.id, assetId: asset.id, name: asset.name, kind: "web", target: asset.target, ip: ctx.ip, userId: user.id, email: user.email, reference: "Continuous monitoring (turned on when connecting from Bash Cloud)" });
         audit(ctx, "monitoring.enabled", asset.target, { asset: asset.id });
-        step("monitor", "Turning on monitoring", true, "Lucent Shield will check it again every few hours and alert you to changes.");
+        step("monitor", "Turning on monitoring", true, "Lucent Shield will watch it live, every few seconds, and alert you the moment something goes wrong.");
       } else step("monitor", "Turning on monitoring", false, mo);
     }
     session.pendingApp = undefined;

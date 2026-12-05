@@ -284,7 +284,34 @@
   }
   const LOCK_WORD = { unreached: "NOT REACHED", new: "", unverified: "NOT VERIFIED", scanning: "SCANNING", exposed: "EXPOSED", at_risk: "OPEN", ready: "NOT MONITORED", watching: "MONITORED", secure: "MONITORED", securing: "LOCKING" };
   /** Only a site that really sits behind Lucent Shield on Bash Cloud is called shielded. */
-  const lockWord = (st, a) => (a?.shielded && (st === "secure" || st === "watching") ? "SHIELDED" : LOCK_WORD[st] || "");
+  const lockWord = (st, a) => (liveRed(a) && (st === "secure" || st === "watching") ? "ALERT" : a?.shielded && (st === "secure" || st === "watching") ? "SHIELDED" : LOCK_WORD[st] || "");
+  // ---------- live monitoring: problems on the map the moment they happen ----------
+  const NODES = { code: "Code", api: "API", db: "Database", server: "Server" };
+  const liveIssues = (a, node) => (a?.live?.issues || []).filter((i) => !node || i.node === node);
+  const liveRed = (a) => liveIssues(a).some((i) => i.level === "red");
+  const nodeCls = (a, node) => { const l = liveIssues(a, node); return l.some((i) => i.level === "red") ? "hot" : l.length ? "warm" : ""; };
+  function secsAgo(iso) { if (!iso) return null; return Math.max(0, Math.round((Date.now() - Date.parse(iso)) / 1000)); }
+  function liveLineText(a, short = false) {
+    const L = a?.live; if (!L || !a.monitor) return "";
+    const s = secsAgo(L.checkedAt);
+    const red = liveIssues(a).filter((i) => i.level === "red").length;
+    const head = red ? `${red} problem${red === 1 ? "" : "s"} right now. Tap the red part of the map.` : L.ok === false ? "Not answering." : "All clear.";
+    return `${short ? "" : `${head} `}Watched live: checked ${s === null ? "a moment ago" : s < 2 ? "just now" : `${s} seconds ago`}, every ${L.every} seconds.`;
+  }
+  function openLive(a, node) {
+    const list = liveIssues(a, node);
+    const body = list.length ? list.map((i) => `<div class="liveissue ${i.level}">
+        <div class="lih"><span class="dot"></span><b>${esc(i.title)}</b></div>
+        <p>${esc(i.detail)}</p>
+        ${i.where ? `<p class="where">Where: ${/^https?:/i.test(i.where) ? `<a href="${esc(i.where)}" target="_blank" rel="noopener">${esc(i.where)}</a>` : esc(i.where)}</p>` : ""}
+        <p class="fix"><b>How to fix it:</b> ${esc(i.fix)}</p>
+        <div class="faint small">Seen ${timeAgo(i.since)}${i.source === "bashcloud" ? ", reported by Bash Cloud" : ", by the live check"}. It clears by itself once it is fixed.</div>
+      </div>`).join("") : `<div class="clean-note">Nothing wrong with the ${esc(NODES[node] || "site")} right now. Lucent Shield keeps watching.</div>`;
+    const d = drawer(`<h2>${esc(a.name)}: ${esc(NODES[node] || "Live")}</h2><div class="sub" style="word-break:normal">${esc(liveLineText(a, true))}</div>${body}
+      <div class="row" style="margin-top:14px;gap:8px;display:flex;flex-wrap:wrap"><button class="ghost" data-x="report">Full report</button><button class="ghost" data-x="scan">Scan again now</button></div>`);
+    d.querySelector('[data-x="report"]').onclick = () => { d.close(); openReport(a.id); };
+    d.querySelector('[data-x="scan"]').onclick = () => { d.close(); runScan(a); };
+  }
 
   function statsView() {
     const total = ASSETS.length, prot = ASSETS.filter((a) => a.monitor).length, exposed = ASSETS.filter((a) => openBad(a) > 0).length;
@@ -310,18 +337,19 @@
   }
 
   function lockView(a, st) {
-    return `<div class="herolock ${st}" id="herolock">
+    const nb = (cls, node, inner) => { const c = nodeCls(a, node); return `<span class="node ${cls} ${c}" data-live="${node}" ${c ? `role="button" tabindex="0" aria-label="${NODES[node]}: problem, tap for details"` : ""}><span class="lbl">${inner}</span></span>`; };
+    return `<div class="herolock ${st}${liveRed(a) && a?.monitor ? " alert" : ""}" id="herolock">
       <div class="halo"></div><div class="rings"></div>
       <div class="orbit">
         <svg class="wires" viewBox="-160 -160 320 320" aria-hidden="true">
           <circle class="track" cx="0" cy="0" r="140"/>
-          <line class="wire" x1="0" y1="-92" x2="0" y2="-140"/><line class="wire" x1="80" y1="0" x2="140" y2="0"/>
-          <line class="wire" x1="0" y1="92" x2="0" y2="140"/><line class="wire" x1="-80" y1="0" x2="-140" y2="0"/>
+          <line class="wire ${nodeCls(a, "code")}" x1="0" y1="-92" x2="0" y2="-140"/><line class="wire ${nodeCls(a, "api")}" x1="80" y1="0" x2="140" y2="0"/>
+          <line class="wire ${nodeCls(a, "db")}" x1="0" y1="92" x2="0" y2="140"/><line class="wire ${nodeCls(a, "server")}" x1="-80" y1="0" x2="-140" y2="0"/>
         </svg>
-        <span class="node nT"><span class="lbl">${ic("code", 18)}</span></span>
-        <span class="node nR"><span class="lbl">API</span></span>
-        <span class="node nB"><span class="lbl">${ic("db", 18)}</span></span>
-        <span class="node nL"><span class="lbl">${ic("server", 18)}</span></span>
+        ${nb("nT", "code", ic("code", 18))}
+        ${nb("nR", "api", "API")}
+        ${nb("nB", "db", ic("db", 18))}
+        ${nb("nL", "server", ic("server", 18))}
       </div>
       ${flowIcon(a)}
       <div class="scanline"></div>
@@ -343,11 +371,17 @@
       <div class="nt"><b>${esc(a.name)} could not be checked</b><span>${a.kind === "web" ? "The site did not answer. Check the address is right and the site is online, then scan again." : "The repository could not be downloaded. Check the address. Private repositories cannot be read yet."}</span></div>
       <button class="btn" data-act="scan" data-id="${a.id}">Scan again</button></div>`;
     if (!a.monitor) return `<div class="next protect">
-      <div class="nt"><b>Monitor ${esc(a.name)}</b><span>Lucent Shield checks it again every few hours and alerts you the moment something changes, like a new exposed file, a weakened setting or a new vulnerable package. ${a.shielded ? "It is also shielded on Bash Cloud, so attacks are blocked before they reach it." : "Apply the fixes to make it safe. To block attacks as they happen, host it on Bash Cloud."}</span></div>
+      <div class="nt"><b>Monitor ${esc(a.name)}</b><span>Lucent Shield watches it live: a quick check every few seconds, secret files every minute, and a full scan every hour. The moment something goes wrong, that part of the map turns red and you get an alert. ${a.shielded ? "It is also shielded on Bash Cloud, so attacks are blocked before they reach it." : "Apply the fixes to make it safe. To block attacks as they happen, host it on Bash Cloud."}</span></div>
       <div class="na">${openAny(a) ? `<button class="ghost" data-act="report" data-id="${a.id}">See the fixes</button>` : ""}<button class="btn" data-act="protect" data-id="${a.id}">${ic("shield", 16)} Monitor</button></div></div>`;
+    const red = liveIssues(a).filter((i) => i.level === "red");
+    if (red.length) return `<div class="next on livealert">
+      <div class="nt"><b>${esc(red[0].title)}${red.length > 1 ? ` (and ${red.length - 1} more)` : ""}</b>
+      <span>Seen ${timeAgo(red[0].since)} on the ${esc(NODES[red[0].node])}.${red[0].where ? ` Where: ${esc(red[0].where)}` : ""}</span>
+      <span class="liveline" id="liveline">${esc(liveLineText(a))}</span></div>
+      <div class="na"><button class="btn danger" data-act="live" data-node="${red[0].node}" data-id="${a.id}">Show me</button></div></div>`;
     return `<div class="next on">
       <div class="nt"><b>${openBad(a) ? `Monitored, with ${openBad(a)} ${openBad(a) === 1 ? "fix" : "fixes"} still to make` : a.shielded ? "Shielded and monitored" : "Monitored, no serious issues found"}</b>
-      <span>${openBad(a) ? "Lucent Shield is watching it, but it is not safe until these are fixed. The padlock turns green once a scan confirms they are." : a.shielded ? "Attacks are blocked before they reach it, and Lucent Shield alerts you if anything changes." : "Lucent Shield alerts you if anything changes. It finds problems; it does not block attacks on sites hosted elsewhere."} Last checked ${timeAgo(a.lastScanAt)}.</span></div>
+      <span>${openBad(a) ? "Lucent Shield is watching it, but it is not safe until these are fixed. The padlock turns green once a scan confirms they are." : a.shielded ? "Attacks are blocked before they reach it, and Lucent Shield alerts you if anything changes." : "Lucent Shield alerts you if anything changes. It finds problems; it does not block attacks on sites hosted elsewhere."} Last full scan ${timeAgo(a.lastScanAt)}.</span>${a.live ? `<span class="liveline" id="liveline">${esc(liveLineText(a))}</span>` : ""}</div>
       <div class="na"><button class="ghost" data-act="report" data-id="${a.id}">Report</button><button class="ghost" data-act="scan" data-id="${a.id}">Scan again</button></div></div>`;
   }
 
@@ -419,13 +453,21 @@
         else if (k === "scan") runScan(a);
         else if (k === "protect") protect(a);
         else if (k === "report") openReport(a.id);
+        else if (k === "live") openLive(a, act.dataset.node);
         return;
       }
+      const ln = e.target.closest(".node[data-live].hot, .node[data-live].warm");
+      if (ln) { const a = focusAsset(); if (a) openLive(a, ln.dataset.live); return; }
       const f = e.target.closest("[data-focus]")?.dataset.focus;
       if (f) { FOCUS = f; renderView(); window.scrollTo({ top: 0, behavior: "smooth" }); return; }
       const view = e.target.closest("[data-view]")?.dataset.view;
       if (view) { VIEW = view; shell(); renderView(); }
       else if (e.target.id === "actAll") openAlerts();
+    };
+    document.getElementById("view").onkeydown = (e) => {
+      if (e.key !== "Enter" && e.key !== " ") return;
+      const ln = e.target.closest?.(".node[data-live].hot, .node[data-live].warm");
+      if (ln) { e.preventDefault(); const a = focusAsset(); if (a) openLive(a, ln.dataset.live); }
     };
   }
 
@@ -536,7 +578,7 @@
   async function protect(asset) {
     const ok = await confirmBox({
       title: "Monitor " + asset.name,
-      body: `<p>Lucent Shield will check <b>${esc(asset.name)}</b> again every few hours, using the same read-only checks, and alert you the moment something changes. Monitoring finds problems; it does not block attacks or change your site.</p>
+      body: `<p>Lucent Shield will watch <b>${esc(asset.name)}</b> live: a quick visit every few seconds to see it is up and still has its security settings, a check for exposed secret files every minute, and a full scan every hour. The moment something goes wrong, that part of the map turns red and you get an alert. Monitoring finds problems; it does not block attacks or change your site.</p>
         <label class="chk2"><input type="checkbox" id="cbAuth"><span>I own ${asset.kind === "web" ? "this website" : "this code"} or am authorised to test it, and I permit Lucent Shield to keep checking it until I pause monitoring.</span></label>`,
       go: "Turn on monitoring", needCheck: true,
     });
@@ -1175,7 +1217,8 @@
   async function poll() {
     if (SEQ || document.querySelector(".drawer")) return;
     let d; try { d = await api("/api/assets"); } catch { return; }
-    const changed = JSON.stringify(d.assets.map((a) => [a.id, a.shield, a.counts, a.monitor, a.verified, a.lastScanAt])) !== JSON.stringify(ASSETS.map((a) => [a.id, a.shield, a.counts, a.monitor, a.verified, a.lastScanAt]));
+    const key = (list) => JSON.stringify(list.map((a) => [a.id, a.shield, a.counts, a.monitor, a.verified, a.lastScanAt, (a.live?.issues || []).map((i) => i.id + i.level), a.live?.ok]));
+    const changed = key(d.assets) !== key(ASSETS);
     ASSETS = d.assets; TOTAL_SCANS = d.totalScans || 0; setBell(d.unread || 0); setPlan(d.plan);
     if (changed) { try { ALERTS = (await api("/api/alerts")).alerts; EVENTS = (await api("/api/activity")).events; } catch {} renderView(); }
   }
@@ -1363,7 +1406,9 @@
     if (SHOW_TOUR) { SHOW_TOUR = false; setTimeout(watchGuide, 600); }
     paystackReturn();
     if (polling) clearInterval(polling);
-    polling = setInterval(poll, 20000);
+    polling = setInterval(poll, 5000);
+    // The "checked N seconds ago" line counts up between polls.
+    setInterval(() => { const el = document.getElementById("liveline"); const a = focusAsset(); if (el && a) el.textContent = liveLineText(a); }, 1000);
   }
 
   /** Back from Paystack: ask the server, which asks Paystack, whether the payment went through. */

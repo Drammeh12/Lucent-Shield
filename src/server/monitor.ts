@@ -1,4 +1,4 @@
-// Continuous monitoring. On a schedule, re-scans every asset that has
+// Continuous monitoring. Live checks run every few seconds (live.ts); on top of that, every hour, re-scans every asset that has
 // monitoring on, and raises an alert whenever its shield changes — when a new
 // problem appears (the padlock opens) or when it is fixed (the padlock closes
 // again). Alerts show in the dashboard and, if LUCENT_ALERT_WEBHOOK is set, are
@@ -11,8 +11,9 @@ import { record } from "./ledger.ts";
 import { type Shield } from "../engine.ts";
 import { assess } from "./assess.ts";
 import { REPORT_EVERY_SEC } from "./routes/agents.ts";
+import { onLiveAlert, startLive } from "./live.ts";
 
-export const INTERVAL_MIN = Math.max(5, Number(process.env.LUCENT_SCAN_INTERVAL_MIN) || 360);
+export const INTERVAL_MIN = Math.max(5, Number(process.env.LUCENT_SCAN_INTERVAL_MIN) || 60);
 // How often to check which assets are due. Defaults to a minute.
 const TICK_MS = Math.max(2000, Number(process.env.LUCENT_TICK_MS) || 60_000);
 const WEBHOOK = (process.env.LUCENT_ALERT_WEBHOOK ?? "").trim();
@@ -157,6 +158,9 @@ async function tick(): Promise<void> {
 }
 
 export function startMonitor(): void {
+  // Live alerts (between full scans) go to the same webhook as scan alerts.
+  onLiveAlert(async (a, msg) => { if (isAdminOwned(a)) await dispatch(msg, { asset: a.name, live: true }); });
+  startLive();
   const reset = store.resetUnverifiedScans();
   if (reset) console.log(`Monitor: cleared results of ${reset} website(s) scanned before ownership was proven.`);
   console.log(`Monitor: re-scanning watched assets every ${INTERVAL_MIN} min${WEBHOOK ? " (alerts also sent to the configured webhook)" : ""}.`);

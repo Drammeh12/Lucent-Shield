@@ -52,7 +52,7 @@
   <div class="grid">
     <div class="card"><h3>White-box scanning</h3><p>Point it at your own code and it looks for leaked secrets, risky patterns, and dependencies with known vulnerabilities.</p></div>
     <div class="card"><h3>Black-box scanning</h3><p>Give it a website you own and it checks the outside view: headers, TLS, cookies, and files that should never be public.</p></div>
-    <div class="card"><h3>Monitoring</h3><p>Once you press Monitor, Lucent Shield checks again every few hours and alerts you the moment something gets worse, so you are never the last to know.</p></div>
+    <div class="card"><h3>Monitoring, live</h3><p>Once you press Monitor, Lucent Shield watches your site live. Every few seconds it checks the site is up, not showing errors, and still has its security settings. Every minute it checks no secret file (like .env, .git or a database backup) has become public, and that the certificate is valid. A full scan runs every hour. The moment something goes wrong, that part of the map around the padlock (code, API, database or server) turns red, you get an alert, and one tap shows what happened, where, and how to fix it.</p></div>
     <div class="card"><h3>Forensics</h3><p>Inspect a file or an artifact, capture its fingerprint, and surface anything that looks out of place.</p></div>
   </div>
 
@@ -84,7 +84,7 @@
   <ul class="why">
     <li><b>Your code and your live site, in one place</b>White box reads your code for leaked secrets, risky code and outdated packages. Black box checks your live site the way an attacker sees it: security headers, HTTPS certificates, cookies, exposed files, and email spoofing protection (SPF and DMARC).</li>
     <li><b>Plain words, with the fix beside every problem</b>No wall of jargon. Each finding says where it is, what it means, and the exact steps to fix it, ready to send to your developer. Download a full assessment report as a PDF.</li>
-    <li><b>It keeps watching</b>Press Monitor and it checks again every few hours, alerting you the moment something gets worse, and again when it is fixed.</li>
+    <li><b>It watches live</b>Press Monitor and it checks your site every few seconds, not every few hours. The moment something goes wrong, that part of the map turns red and you get an alert, and it clears by itself once it is fixed. Apps on Bash Cloud also report crashes, failed deployments and attacks the instant they happen.</li>
     <li><b>Blocks attacks live on Bash Cloud</b>SQL, script and command injection are stopped, in the address, in cookies and in what people type into forms. Secret files stay private, password guessing and floods are slowed down, and missing security headers are added.</li>
     <li><b>Attackers do not get a second chance</b>Attack a site repeatedly and you are shut out for an hour, with a warning. Do it again and you are blocked from that site for good, by network address and by a private mark in your browser, so switching networks does not help.</li>
     <li><b>Built to resist the tricks</b>Attacks hidden with code comments, character codes or escapes are unmasked first; long messages are checked all the way through, not only the start; mislabelled messages are still read; and changing IPv6 address inside one connection does not escape a block.</li>

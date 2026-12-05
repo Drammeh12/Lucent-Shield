@@ -125,6 +125,9 @@ Settings you pass through the environment:
 - `TRUST_PROXY=1`: mark the login cookie Secure when you serve over HTTPS behind a proxy.
 - `LUCENT_GITHUB_TOKEN`: a token so the admin's white box scans can reach private GitHub repositories. Other accounts never use it.
 - `LUCENT_ALERT_WEBHOOK`: a Slack or Discord webhook to also receive monitoring alerts.
+- `LUCENT_LIVE_SEC` (default 10): how often live monitoring visits each monitored site (is it up, erroring, did a security header disappear). Minimum 5.
+- `LUCENT_LIVE_FILES_SEC` (default 60): how often live monitoring checks for newly exposed secret files and the certificate. Minimum 30.
+- `LUCENT_SCAN_INTERVAL_MIN` (default 60): how often a full scan runs on each monitored asset.
 - `LUCENT_DATA_DIR`: where to keep the database (`lucent.db`) and the ledger key (defaults to `/data` in Docker). Put it on a persistent disk.
 - `LUCENT_LEDGER_KEY`: a long random secret that signs the Trust Ledger's checkpoints. If unset, a key file is created in the data directory; setting it as a secret variable is stronger.
 - `LUCENT_BASHCLOUD_URL`: Bash Cloud's address (for example `https://bashcloud.example`). Turns on single sign-on from Bash Cloud, signed deployment events and Bash Cloud prices.

@@ -182,7 +182,7 @@
       {
         title: "Step 2: Monitor",
         pose: "cheer",
-        say: "Step two: press Monitor. You give permission once for Lucent Shield to keep checking your site every few hours and alert you to any change. The padlock closes and your code, API, database and server start circling it. Monitoring finds problems; you make the site safe by applying the fixes.",
+        say: "Step two: press Monitor. You give permission once for Lucent Shield to watch your site live, checking it every few seconds, and alert you the moment anything goes wrong. The padlock closes and your code, API, database and server start circling it. Monitoring finds problems; you make the site safe by applying the fixes.",
         async build(screen, api) {
           const lk = lock("red");
           const word = el("div", { class: "ls-word", text: "EXPOSED" });
@@ -227,7 +227,7 @@
       {
         title: "Alerts and recent activity",
         pose: "point",
-        say: "While monitored, Lucent Shield checks again every few hours. If something changes, like a file becoming public, a setting being weakened, or a new vulnerable package, you get an alert on the bell. Recent activity lists everything that really happened, in order.",
+        say: "While monitored, Lucent Shield watches live: a quick check every few seconds, secret files every minute, and a full scan every hour. The moment something goes wrong, like a file becoming public, a setting being removed, or the site going down, that part of the map turns red and you get an alert on the bell. Tap the red part to see what happened, where, and how to fix it. Recent activity lists everything that really happened, in order.",
         async build(screen, api) {
           const rows = [row("r", "myshop.ng is now EXPOSED: 1 high", "just now"), row("g", "Monitoring turned on for myshop.ng", "2h ago"), row("c", "Ownership of myshop.ng proven", "2h ago"), row("", "Added myshop.ng", "2h ago")].map(hidden);
           screen.append(bar("Recent activity", "🔔 1"), body(...rows));
@@ -256,7 +256,7 @@
           const rows = [
             ["g", "Code and live site", "White box and black box"],
             ["g", "Plain words, real fixes", "The fix beside every problem"],
-            ["g", "Keeps watching", "Checks again every few hours"],
+            ["g", "Watches live", "Checks every few seconds"],
             ["g", "Blocks attacks live", "On Bash Cloud: forms, floods, headers"],
             ["g", "Only what you own", "Permission and ownership, recorded"],
             ["g", "Priced for Africa", "Plans from ₦5,000 a month"],
@@ -388,7 +388,7 @@
       {
         title: "7. Monitor, and send alerts to the team",
         pose: "cheer",
-        say: "Turn monitoring on for every asset. Lucent Shield checks again every few hours and alerts you when something changes. Alerts land on the bell for everyone in the organisation. If your company runs Lucent Shield on its own servers, alerts can also go straight to a Slack or Discord channel, so the right people see them at once.",
+        say: "Turn monitoring on for every asset. Lucent Shield watches each one live and alerts you the moment something goes wrong. Alerts land on the bell for everyone in the organisation. If your company runs Lucent Shield on its own servers, alerts can also go straight to a Slack or Discord channel, so the right people see them at once.",
         async build(screen, api) {
           const rows = [row("r", "kolabank.ng: new HIGH finding", "just now"), row("a", "AWS: a storage bucket became public", "1h ago"), row("g", "Monitoring on for 29 assets", "today")].map(hidden);
           screen.append(bar("Alerts", "🔔 2"), body(...rows));

@@ -31,7 +31,7 @@
 // Anything with fetch-style Request/Response (Bun, Deno, Hono, Cloudflare):
 //   return guard.handle(request, () => yourHandler(request));
 
-const VERSION = "1.1.0";
+const VERSION = "2.0.0";
 const STRIKES = 3;
 const WINDOW_MS = 24 * 60 * 60_000;
 const SIG_MS = 24 * 60 * 60_000;
@@ -41,33 +41,97 @@ const SKIP_TYPES = /^\s*(multipart\/|image\/|audio\/|video\/|font\/|application\
 
 const ATTACKS = [
   [/\$\{\s*jndi\s*:/i, "Log4Shell (JNDI lookup)"],
+  [/['"`]\s*\)*\s*(or|and)\s+(true|false|not\s+false)\b/i, "SQL injection (always-true condition)"],
+  [/^\s*-?\d+['"]?\s+(or|and)\s+\d+\s*(>=|<=|<>|!=|>|<)\s*\d+\s*(--|#|\)|$)/m, "SQL injection (always-true condition)"],
+  [/\b(ascii|substring|substr|mid|ord|length|hex|unhex|lower|upper)\s*\(\s*\(?\s*select\b|\(\s*select\b[\s\S]{0,80}\bfrom\b[\s\S]{0,80}\b(limit|where|dual)\b/i, "SQL injection (sub-query)"],
+  [/\b(pg_sleep|benchmark)\s*\(\s*\d|(\bselect|;|\band|\bor)\s*\(?\s*sleep\s*\(\s*\d|\bwaitfor\s+delay\s*['"]\d/i, "SQL injection (time delay)"],
+  [/\d\s*;\s*(select|drop|delete|insert|update|exec|shutdown)\b/i, "SQL injection (stacked query)"],
+  [/\border\s+by\s+\d+\s*(--|#)/i, "SQL injection (probing columns)"],
+  [/\$\(\s*(sleep|ping|rm|python|perl|curl|wget|cat|id|whoami|sh|bash|nc)\b/i, "Command injection (subshell)"],
+  [/\bnc(at)?\s+(-\S+\s+)*-e\s+\S|\s-e\s+\/bin\/(ba)?sh\b|\/dev\/tcp\/[\w.-]+\/\d+/i, "Command injection (reverse shell)"],
+  [/\b[a-z]:\\(windows|winnt|inetpub)\\|\bboot\.ini\b|\\system32\\/i, "Reading system files"],
+  [/\{\{\s*['"\d][\d\s*+\-\/'"]*['"\d]\s*\}\}|\{\{[^}]{0,80}\bconfig\.\w+\s*\(|[*@#$]\{\s*\d+\s*[*+\-\/]\s*\d+\s*\}|@\(\s*\d+\s*[*+\-\/]\s*\d+\s*\)/i, "Template injection"],
+  [/\$\{[^{}]{0,30}\$\{\s*(::-|lower:|upper:|env:|sys:|date:|base64:|main:)/i, "Log4Shell (hidden lookup)"],
   [/(\.\.[\\/])|([\\/]\.\.(?:[\\/]|$))/, "Path traversal (../)"],
   [/\/etc\/(passwd|shadow)|\/proc\/self\/environ|boot\.ini|win\.ini/i, "Reading system files"],
   [/\bunion\b[\s\S]{0,40}\bselect\b/i, "SQL injection (UNION SELECT)"],
-  [/['"`]\s*(or|and)\s+['"`]?\w+['"`]?\s*(=|like)\s*['"`]?\w+/i, "SQL injection (always-true condition)"],
+  [/['"`]\s*\)*\s*(or|and)\s+\(*\s*['"`]?\w+['"`]?\s*(=|like)\s*\(*\s*['"`]?\w+/i, "SQL injection (always-true condition)"],
   [/\b(or|and)\s+1\s*=\s*1\b/i, "SQL injection (1=1)"],
-  [/\b(sleep|benchmark|pg_sleep|waitfor\s+delay)\s*\(/i, "SQL injection (time delay)"],
+  [/\w['"`]\s*\)?\s*(--[\s+-]*$|#\s*$|\/\*)/m, "SQL injection (comment after a quote)"],
+  [/\bunion\s+(all\s+)?select\s+(null|\d+|@@\w+|'[^'\n]{0,40}'|"[^"\n]{0,40}")\s*(,|--|#|\)|$)/im, "SQL injection (UNION SELECT)"],
+  [/(^|[\s'"(])\d+['"]?\s+(or|and)\s+(\d+)\s*=\s*\3\b/im, "SQL injection (1=1)"],
+  [/['"]\s*(or|and)\s*['"]{2}\s*=\s*['"]/i, "SQL injection (always-true condition)"],
+  [/\b(sleep|pg_sleep)\s*\(\s*\d+(\.\d+)?\s*\)|\bbenchmark\s*\(\s*\d+\s*,|\bwaitfor\s+delay\s*['"]/i, "SQL injection (time delay)"],
   [/information_schema|\bsysobjects\b|\bxp_cmdshell\b/i, "SQL injection (database probing)"],
   [/;\s*(drop|truncate|delete\s+from|insert\s+into|update\s+\w+\s+set)\b/i, "SQL injection (stacked query)"],
   [/<\s*script\b|<\s*\/\s*script\s*>/i, "Script injection (<script>)"],
-  [/javascript\s*:/i, "Script injection (javascript: link)"],
+  [/javascript\s*:\s*([\w$.\[\]'\"`+]{0,60}[(`]|(document|window|location|top|self|parent|this)\b)/i, "Script injection (javascript: link)"],
   [/<[^>]+\bon(error|load|mouseover|focus|click|animationstart)\s*=/i, "Script injection (event handler)"],
   [/<\s*(iframe|object|embed)\b/i, "Script injection (embedded frame)"],
   [/(;|\|\||&&|\|)\s*(cat|ls|id|whoami|uname|wget|curl|nc|bash|sh|powershell)\b/i, "Command injection"],
+  [/['"`]\s*\)*\s*(or|and|xor|\|\||&&)\s*\(*\s*['"`]?[\w.]+['"`]?\s*(=|<>|!=|<|>|\blike\b|\bis\b|\bin\s*\()/i, "SQL injection (condition after a quote)"],
+  [/(^|[\s(])\d+['"]?\s+(or|and)\s+['"]?(\w+)['"]?\s*=\s*['"]?\3\b/im, "SQL injection (always-true condition)"],
+  [/\b(extractvalue|updatexml|group_concat|load_file|dbms_pipe|utl_inaddr|sys_eval)\s*\(|\bconcat\s*\(\s*0x|\binto\s+(out|dump)file\b|@@(version|datadir|hostname)\b|\b(version|database|current_user|user|schema)\s*\(\s*\)\s*[,)]|\bchar\s*\(\s*\d+\s*(,\s*\d+\s*){2,}\)/i, "SQL injection (database functions)"],
+  [/\(\s*select\b[\s\S]{0,80}?\b(from|sleep|pg_sleep|count|null|version)\b/i, "SQL injection (sub-query)"],
+  [/['"`)]\s*;\s*(shutdown|drop|truncate|delete|insert|update|alter|create|exec|execute|declare|grant)\b/i, "SQL injection (stacked query)"],
+  [/\bgroup\s+by\b[\s\S]{0,120}\bhaving\b|\border\s+by\s+\d+\s*(--|#|$)/im, "SQL injection (probing columns)"],
+  [/<[^>]*[\s\/]on[a-z]{3,24}\s*=|['"]\s*(autofocus\s+)?on[a-z]{3,24}\s*=\s*['"]?\w/i, "Script injection (event handler)"],
+  [/j\s*a\s*v\s*a\s*s\s*c\s*r\s*i\s*p\s*t\s*:\s*([\w$.\[\]'\"`+]{0,60}[(`]|(document|window|location|top|self|parent|this)\b)|v\s*b\s*s\s*c\s*r\s*i\s*p\s*t\s*:/i, "Script injection (javascript: link)"],
+  [/<\s*(style|link|base|meta|form|svg|math|template)\b|@import\s*['"(]|\bexpression\s*\(/i, "Script injection (dangerous tag or style)"],
+  [/['"`]\s*[-+*\/;,|&]\s*(alert|prompt|confirm|eval|fetch|import|top\[|window\[|document\.)\s*[(\[.]/i, "Script injection (breaking out of a script)"],
+  [/(^|[;&|`]|\$\()\s*(sleep\s+\d|ping\s+-[a-z]|rm\s+-[rf]|chmod\s+[0-7+]|python\d?\s+-c|perl\s+-e|kill\s+-\d|cat\s+\/\w|whoami\b|id\s*($|[;&|)`])|uname\s+-\w|ls\s+-\w|wget\s|curl\s)/im, "Command injection"],
+  [/`\s*(curl|wget|id|whoami|cat|sleep|nc|bash|sh)\b[^`]*`/i, "Command injection (subshell)"],
+  [/\{\{\s*[\d\s*+\-\/]+\}\}|\{\{[^}]{0,120}(constructor|__proto__|__class__|__mro__|__subclasses__|__globals__|__builtins__|config\.|self\.|request\.|lipsum|cycler|joiner|namespace|import|exec|eval|system|popen)[^}]{0,120}\}\}/i, "Template injection"],
+  [/\$\{\s*\d+\s*[*+\-\/]\s*\d+\s*\}|#\{\s*\d+\s*[*+\-\/]\s*\d+\s*\}|<%=?\s*[\d\s*+\-\/]+%>|\$\{[^}]{0,120}(process\.|require\(|java\.lang|runtime|getclass|class\.forname)[^}]{0,120}\}/i, "Template injection"],
+  [/(\.{2,4}[\\/]+){2,}|file:\/\/\/|%c0%ae|%c1%9c/i, "Path traversal (../)"],
+  [/(\.\.[\\/]){2,}|(^|[\\/])\.\.\\/, "Path traversal (../)"],
   [/`[^`]*\b(cat|id|whoami|wget|curl)\b[^`]*`|\$\(\s*(cat|id|whoami|wget|curl|sh|bash)\b/i, "Command injection (subshell)"],
 ];
 // Bodies hold what people wrote, where "select" or "drop" are ordinary words: only attack shapes.
 const BODY_ATTACKS = [
   [/\$\{\s*jndi\s*:/i, "Log4Shell (JNDI lookup)"],
+  [/['"`]\s*\)*\s*(or|and)\s+(true|false|not\s+false)\b/i, "SQL injection (always-true condition)"],
+  [/^\s*-?\d+['"]?\s+(or|and)\s+\d+\s*(>=|<=|<>|!=|>|<)\s*\d+\s*(--|#|\)|$)/m, "SQL injection (always-true condition)"],
+  [/\b(ascii|substring|substr|mid|ord|length|hex|unhex|lower|upper)\s*\(\s*\(?\s*select\b|\(\s*select\b[\s\S]{0,80}\bfrom\b[\s\S]{0,80}\b(limit|where|dual)\b/i, "SQL injection (sub-query)"],
+  [/\b(pg_sleep|benchmark)\s*\(\s*\d|(\bselect|;|\band|\bor)\s*\(?\s*sleep\s*\(\s*\d|\bwaitfor\s+delay\s*['"]\d/i, "SQL injection (time delay)"],
+  [/\d\s*;\s*(select|drop|delete|insert|update|exec|shutdown)\b/i, "SQL injection (stacked query)"],
+  [/\border\s+by\s+\d+\s*(--|#)/i, "SQL injection (probing columns)"],
+  [/\$\(\s*(sleep|ping|rm|python|perl|curl|wget|cat|id|whoami|sh|bash|nc)\b/i, "Command injection (subshell)"],
+  [/\bnc(at)?\s+(-\S+\s+)*-e\s+\S|\s-e\s+\/bin\/(ba)?sh\b|\/dev\/tcp\/[\w.-]+\/\d+/i, "Command injection (reverse shell)"],
+  [/\b[a-z]:\\(windows|winnt|inetpub)\\|\bboot\.ini\b|\\system32\\/i, "Reading system files"],
+  [/\{\{\s*['"\d][\d\s*+\-\/'"]*['"\d]\s*\}\}|\{\{[^}]{0,80}\bconfig\.\w+\s*\(|[*@#$]\{\s*\d+\s*[*+\-\/]\s*\d+\s*\}|@\(\s*\d+\s*[*+\-\/]\s*\d+\s*\)/i, "Template injection"],
+  [/\$\{[^{}]{0,30}\$\{\s*(::-|lower:|upper:|env:|sys:|date:|base64:|main:)/i, "Log4Shell (hidden lookup)"],
   [/\/etc\/(passwd|shadow)\b|\/proc\/self\/environ/i, "Reading system files"],
   [/\bunion\s+(all\s+)?select\b[\s\S]{0,80}\bfrom\b/i, "SQL injection (UNION SELECT)"],
-  [/['"`]\s*(or|and)\s+['"`]?\w+['"`]?\s*=\s*['"`]?\w+['"`]?\s*(--|#|\/\*|$)/im, "SQL injection (always-true condition)"],
+  [/['"`]\s*\)*\s*(or|and)\s+\(*\s*['"`]?\w+['"`]?\s*=\s*\(*\s*['"`]?\w+['"`]?\s*\)*\s*(--|#|\/\*|$)/im, "SQL injection (always-true condition)"],
+  [/\w['"`]\s*\)?\s*(--|#)\s*$|\w['"`]\s*\/\*/m, "SQL injection (comment after a quote)"],
+  [/\bunion\s+(all\s+)?select\s+(null|\d+|@@\w+|'[^'\n]{0,40}'|"[^"\n]{0,40}")\s*(,|--|#|\)|$)/im, "SQL injection (UNION SELECT)"],
+  [/(^|[\s'"(])\d+['"]?\s+(or|and)\s+(\d+)\s*=\s*\3\b/im, "SQL injection (1=1)"],
+  [/['"]\s*(or|and)\s*['"]{2}\s*=\s*['"]/i, "SQL injection (always-true condition)"],
+  [/;\s*(drop\s+(table|database)\s+\w+|truncate\s+table\s+\w+|delete\s+from\s+\w+\s*(where\b|--|#|;|$)|insert\s+into\s+\w+\s*(\(|values\b|select\b)|update\s+\w+\s+set\s+\w+\s*=|exec(ute)?\s+(xp_|master\.))/im, "SQL injection (stacked query)"],
+  [/(\.\.[\\/]){2,}/, "Path traversal (../)"],
+  [/(^|[;&|`]|\$\()\s*(whoami\b|id\s*($|[;&|)`])|uname\s+-\w|cat\s+\/\w|ls\s+-\w|wget\s+(-\S+\s+)*https?:|curl\s+(-\S+\s+)*https?:|nc\s+(-\S+\s+)*[\w.-]+\s+\d{2,5}|bash\s+-[ic]|sh\s+-c\b|\/bin\/(ba)?sh\b|powershell(\.exe)?\s+-)/im, "Command injection"],
+  [/(^|\n)\s*j\s*a\s*v\s*a\s*s\s*c\s*r\s*i\s*p\s*t\s*:\s*([\w$.\[\]'\"`+]{0,60}[(`]|(document|window|location|top|self|parent|this)\b)/im, "Script injection (javascript: link)"],
+  [/['"`]\s*\)*\s*(or|and|xor|\|\||&&)\s*\(*\s*['"`]?[\w.]+['"`]?\s*(=|<>|!=|<|>|\blike\b|\bin\s*\()\s*['"`(\d\w]/i, "SQL injection (condition after a quote)"],
+  [/\b(extractvalue|updatexml|group_concat|load_file|dbms_pipe|utl_inaddr|sys_eval)\s*\(|\bconcat\s*\(\s*0x|\binto\s+(out|dump)file\b|@@(version|datadir|hostname)\b|\bchar\s*\(\s*\d+\s*(,\s*\d+\s*){2,}\)/i, "SQL injection (database functions)"],
+  [/['"`)\d]\s*(and|or|\|\|)\s*\(\s*select\b|=\s*\(\s*select\s+(count|\d|null|sleep|pg_sleep)/i, "SQL injection (sub-query)"],
+  [/['"`)]\s*;\s*(shutdown|drop|truncate|delete|insert|update|alter|exec|execute|declare|grant)\b/i, "SQL injection (stacked query)"],
+  [/['"`)\d]\s*(--|#)?\s*\bgroup\s+by\b[\s\S]{0,120}\bhaving\b/i, "SQL injection (probing columns)"],
+  [/<[^>]*[\s\/]on[a-z]{3,24}\s*=|['"]\s*(autofocus\s+)?on[a-z]{3,24}\s*=\s*['"]?\w/i, "Script injection (event handler)"],
+  [/\b(href|src|action|formaction|data|xlink:href)\s*=\s*['"]?\s*j\s*a\s*v\s*a\s*s\s*c\s*r\s*i\s*p\s*t\s*:/i, "Script injection (javascript: link)"],
+  [/<\s*style\b[^>]*>[\s\S]{0,200}(@import|expression\s*\(|url\s*\(\s*['"]?\s*javascript)|<\s*(base|meta)\b[^>]*\b(href|http-equiv)\s*=/i, "Script injection (dangerous tag or style)"],
+  [/['"`]\s*[-+*\/;,|&]\s*(alert|prompt|confirm|eval)\s*\(/i, "Script injection (breaking out of a script)"],
+  [/(^|[;&|`]|\$\()\s*(sleep\s+\d+\s*($|[;&|`])|ping\s+-[a-z]|rm\s+-[rf]|chmod\s+[0-7]{3}|python\d?\s+-c|perl\s+-e|kill\s+-\d)/im, "Command injection"],
+  [/\{\{\s*[\d\s*+\-\/]+\}\}|\{\{[^}]{0,120}(constructor|__proto__|__class__|__mro__|__subclasses__|__globals__|__builtins__|lipsum|cycler|joiner|popen|\bexec\b|\beval\b)[^}]{0,120}\}\}/i, "Template injection"],
+  [/\$\{\s*\d+\s*[*+\-\/]\s*\d+\s*\}|#\{\s*\d+\s*[*+\-\/]\s*\d+\s*\}|<%=?\s*[\d\s*+\-\/]+%>|\$\{[^}]{0,120}(process\.|require\(|java\.lang|getclass|class\.forname)[^}]{0,120}\}/i, "Template injection"],
+  [/(\.{2,4}[\\/]+){2,}|file:\/\/\/(etc|proc|c:)/i, "Path traversal (../)"],
+  [/<\s*(object|embed)\b[^>]*\b(data|src)\s*=/i, "Script injection (embedded object)"],
   [/['"`]\s*(or|and)\s+1\s*=\s*1\b/i, "SQL injection (1=1)"],
   [/['"`)]\s*;?\s*(and|or)?\s*(sleep|pg_sleep|benchmark)\s*\(\s*\d/i, "SQL injection (time delay)"],
   [/\binformation_schema\.(tables|columns)\b|\bxp_cmdshell\b/i, "SQL injection (database probing)"],
   [/['"`]\s*;\s*(drop\s+(table|database)|truncate\s+table|delete\s+from\s+\w+\s*(--|;|$))/im, "SQL injection (stacked query)"],
   [/<\s*script\b[^>]*>/i, "Script injection (<script>)"],
-  [/<[^>]+\bon(error|load|mouseover|focus|animationstart)\s*=/i, "Script injection (event handler)"],
+  [/<[^>]+\bon(error|load|mouseover|mouseenter|focus|focusin|blur|click|toggle|animationstart|pointerover|begin|input|change)\s*=/i, "Script injection (event handler)"],
   [/<\s*(iframe|object|embed)\b[^>]*\bsrc\s*=/i, "Script injection (embedded frame)"],
   [/\bhref\s*=\s*['"]?\s*javascript\s*:/i, "Script injection (javascript: link)"],
   [/\$\(\s*(cat|id|whoami|wget|curl|sh|bash|nc)\b[^)]*\)|`\s*(cat|id|whoami|wget|curl)\s[^`]*`/i, "Command injection (subshell)"],
@@ -80,16 +144,41 @@ const PROBES = /^\/(wp-admin|wp-login\.php|wp-content\/plugins|wp-includes|xmlrp
 // The hidden field the paste guard adds to every form: people never fill it in, bots do.
 const TRAP = /(^|\n)lucent_hp\n[^\n]*\S/;
 const NOT_FOUND_MAX = 30;
+// Sign-in pages, and how many different accounts one visitor may try in ten minutes.
+const LOGIN = /(^|\/)(login|log-in|signin|sign-in|logon|session|sessions|wp-login\.php|oauth\/token|token)(\/|$)|(^|\/)auth\/(login|signin|token|callback\/credentials)(\/|$)|(^|\/)api\/(auth|login|signin|session)(\/|$)/i;
+const ACCOUNTS_MAX = 5;
+function accountOf(raw) {
+  const m = /"(?:email|username|user|login|phone|identifier|account)"\s*:\s*"([^"]{1,200})"/i.exec(raw) || /(?:^|&)(?:email|username|user|login|phone|identifier|account)=([^&]{1,300})/i.exec(raw);
+  if (!m) return null;
+  let v = m[1];
+  try { v = decodeURIComponent(v.replace(/\+/g, " ")); } catch { /* as it is */ }
+  return v.trim().toLowerCase() || null;
+}
+
+// Uploads: files a web server would run, web shells hidden in any file, scripts in SVG images.
+const SERVER_SCRIPT = /\.(php\d?|phtml|phar|pht|phps|shtml|jsp|jspx|jsw|jsv|asp|aspx|ashx|asmx|axd|cer|asa|cgi|htaccess|user\.ini)$|\.(php\d?|phtml|phar|jsp|asp|aspx)\./i;
+const WEB_SHELL = /<\?php|<\?=|<%@\s*page|<%\s*(eval|execute|response\.write)|<jsp:(scriptlet|expression)|\beval\s*\(\s*(base64_decode|gzinflate|gzuncompress|str_rot13)\s*\(|\b(system|passthru|shell_exec|proc_open|popen|exec|assert)\s*\(\s*\$_(get|post|request|cookie|server)\b|\$_(get|post|request)\s*\[[^\]]{1,40}\]\s*\(|runtime\.getruntime\(\)\.exec\s*\(|processbuilder\s*\(.{0,40}cmd|cmd\.exe\s+\/c\s/i;
+const SVG_SCRIPT = /<svg[\s\S]{0,4000}?(<script\b|\bon(load|error|click|mouseover|begin|end)\s*=|javascript:)/i;
+export function uploadProblem(text) {
+  for (const m of text.matchAll(/filename\*?=(?:utf-8'')?"?([^"\r\n;]{1,255})/gi)) {
+    let name = m[1];
+    try { name = decodeURIComponent(name); } catch { /* as it is */ }
+    if (SERVER_SCRIPT.test(name.trim())) return { kind: "attack", rule: `Uploading a file a web server would run (${name.trim().slice(0, 60)})`, status: 403 };
+  }
+  if (WEB_SHELL.test(text)) return { kind: "attack", rule: "A web shell hidden in an uploaded file", status: 403, instant: true };
+  if (SVG_SCRIPT.test(text)) return { kind: "attack", rule: "A script hidden in an SVG image", status: 403 };
+  return null;
+}
 
 function decode(s) {
   let out = String(s);
-  for (let i = 0; i < 2; i++) { try { const n = decodeURIComponent(out.replace(/\+/g, " ")); if (n === out) break; out = n; } catch { break; } }
+  for (let i = 0; i < 3; i++) { try { const n = decodeURIComponent(out.replace(/\+/g, " ")); if (n === out) break; out = n; } catch { break; } }
   return out;
 }
 /** Undoes the usual tricks: SQL comments, HTML character codes, escapes and invisible characters. */
 function unmask(text) {
   return text
-    .replace(/\\u\{?([0-9a-f]{2,6})\}?|\\x([0-9a-f]{2})/gi, (m, u, x) => { try { return String.fromCodePoint(parseInt(u ?? x, 16)); } catch { return m; } })
+    .replace(/\\u\{([0-9a-f]{1,6})\}|\\u([0-9a-f]{4})|\\x([0-9a-f]{2})/gi, (m, b, u, x) => { try { return String.fromCodePoint(parseInt(b ?? u ?? x, 16)); } catch { return m; } })
     .replace(/&#x([0-9a-f]{1,6});?|&#(\d{1,7});?/gi, (m, h, d) => { try { return String.fromCodePoint(h ? parseInt(h, 16) : Number(d)); } catch { return m; } })
     .replace(/&(lt|gt|quot|apos|colon|lpar|rpar|sol|tab|newline);/gi, (_m, n) => ({ lt: "<", gt: ">", quot: '"', apos: "'", colon: ":", lpar: "(", rpar: ")", sol: "/", tab: "\t", newline: "\n" })[n.toLowerCase()])
     .replace(/\/\*!?\d*|\*\//g, " ")
@@ -108,7 +197,7 @@ function bodyText(raw, type) {
   if (/json/i.test(type) || /^\s*[{[]/.test(t)) {
     try {
       const out = [];
-      const walk = (v, d) => { if (d > 20 || out.length > 5000) return; if (typeof v === "string") out.push(v); else if (Array.isArray(v)) v.forEach((x) => walk(x, d + 1)); else if (v && typeof v === "object") for (const [k, x] of Object.entries(v)) { out.push(k); walk(x, d + 1); } };
+      const walk = (v, d) => { if (d > 20 || out.length > 5000) return; if (typeof v === "string") out.push(/%[0-9a-f]{2}/i.test(v) ? `${v}\n${decode(v)}` : v); else if (Array.isArray(v)) v.forEach((x) => walk(x, d + 1)); else if (v && typeof v === "object") for (const [k, x] of Object.entries(v)) { out.push(k); walk(x, d + 1); } };
       walk(JSON.parse(t), 0);
       return unmask(out.join("\n"));
     } catch { /* not JSON after all */ }
@@ -246,11 +335,26 @@ export class LucentGuard {
   }
 
   /** The core: returns null to let the request through, or { status, verdict } to refuse it. */
-  async decide({ method, path, query, ip, h, cookie, authorization, body, contentType, req }) {
+  async decide({ method, path, query, ip, h, cookie, authorization, body, contentType, req, uploadText = "" }) {
     await this.sync();
     const who = await this.identities({ ip, cookie, authorization, h });
     if (this.mode === "block" && this.banned(who.ids)) return { who, refuse: { status: 403, verdict: { kind: "attack", locked: true } } };
-    const found = inspect({ path, query, userAgent: h("user-agent"), referer: h("referer"), cookie, body, contentType });
+    let found = /^\s*multipart\//i.test(contentType) ? (uploadText ? uploadProblem(uploadText) : null) : null;
+    if (!found) found = inspect({ path, query, userAgent: h("user-agent"), referer: h("referer"), cookie, body: /^\s*multipart\//i.test(contentType) ? "" : body, contentType });
+    // A stolen list of emails and passwords: one visitor trying many different accounts.
+    if (!found && method === "POST" && LOGIN.test(path) && body) {
+      const acct = accountOf(body);
+      if (acct) {
+        const key = who.ids[who.ids.length - 1], now = Date.now();
+        this.tried = this.tried || new Map();
+        const seen = this.tried.get(key) || new Map();
+        for (const [a, t] of seen) if (now - t > 10 * 60_000) seen.delete(a);
+        seen.set(await this.fingerprint(`acct|${acct}`), now);
+        this.tried.set(key, seen);
+        if (this.tried.size > 50_000) this.tried.clear();
+        if (seen.size > ACCOUNTS_MAX) found = { kind: "attack", rule: `Trying many accounts (${seen.size} in 10 minutes): a stolen password list`, status: 403 };
+      }
+    }
     if (!found) return { who, refuse: null };
     const s = await this.strike(who.ids, found, { path, method, ip, watch: who.watch });
     if (s.locked && this.onLock) { try { await this.onLock(req); } catch (e) { console.error("lucent-guard: onLock:", e?.message || e); } }
@@ -308,13 +412,17 @@ export class LucentGuard {
   async handle(request, next) {
     const url = new URL(request.url);
     const h = (n) => String(request.headers.get(n) ?? "").slice(0, 400);
-    let body = "";
+    let body = "", uploadText = "";
     const method = request.method.toUpperCase();
+    // Uploads (up to 10 MB) are read for web shells and server scripts.
+    if (["POST", "PUT", "PATCH"].includes(method) && /^\s*multipart\//i.test(h("content-type")) && Number(h("content-length") || 0) <= 10 * BODY_MAX) {
+      try { uploadText = new TextDecoder("latin1").decode(await request.clone().arrayBuffer()); } catch { uploadText = ""; }
+    }
     if (!["GET", "HEAD", "OPTIONS"].includes(method) && !SKIP_TYPES.test(h("content-type")) && Number(h("content-length") || 0) <= BODY_MAX) {
       try { body = (await request.clone().text()).slice(0, BODY_MAX); } catch { body = ""; }
     }
     const ip = h("x-real-ip") || h("x-forwarded-for").split(",")[0].trim() || "";
-    const { who, refuse } = await this.decide({ method, path: url.pathname, query: url.search.slice(1), ip, h, cookie: h("cookie"), authorization: h("authorization"), body, contentType: h("content-type"), req: request });
+    const { who, refuse } = await this.decide({ method, path: url.pathname, query: url.search.slice(1), ip, h, cookie: h("cookie"), authorization: h("authorization"), body, contentType: h("content-type"), req: request, uploadText });
     let res;
     if (refuse) {
       const json = /json/i.test(h("accept")) || /json/i.test(h("content-type")) || (method !== "GET" && !/text\/html/i.test(h("accept")));

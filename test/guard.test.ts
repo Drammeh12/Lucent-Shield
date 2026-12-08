@@ -147,3 +147,22 @@ test("tools, traps, scanning and the shared watchlist, for apps hosted anywhere"
   const stranger = { "user-agent": "Mozilla/5.0 (Linux; Android 14; TECNO)", "x-real-ip": "105.30.30.30" };
   assert.match((await (await hit(B, "/s?q=1%20UNION%20SELECT%20a%20FROM%20b", stranger)).json()).error, /Warning 1 of 2/, "a stranger on the same address gets every warning");
 });
+
+test("a stolen password list against a site hosted elsewhere is stopped", async () => {
+  const g = new LucentGuard({});
+  const phone = { "user-agent": "Mozilla/5.0 (iPhone)", "x-real-ip": "41.50.50.50", "content-type": "application/json", accept: "application/json" };
+  const login = (email: string) => g.handle(new Request("http://shop/api/login", { method: "POST", headers: phone, body: JSON.stringify({ email, password: "Winter2026!" }) }), () => new Response("{}", { status: 401 }));
+  for (let i = 0; i < 5; i++) assert.equal((await login(`v${i}@example.com`)).status, 401, "wrong password: the app answers");
+  const r = await login("v5@example.com");
+  assert.equal(r.status, 403);
+  assert.match((await r.json()).error, /Warning 1 of 2/);
+});
+
+test("uploads to a site hosted elsewhere: a web shell hidden in a photo locks the sender out", async () => {
+  const g = new LucentGuard({});
+  const body = `--zz\r\nContent-Disposition: form-data; name="file"; filename="me.jpg"\r\nContent-Type: image/jpeg\r\n\r\n\xff\xd8\xff<?php echo shell_exec($_GET['c']); ?>\r\n--zz--\r\n`;
+  const r = await g.handle(new Request("http://shop/upload", { method: "POST", headers: { "content-type": "multipart/form-data; boundary=zz", "user-agent": "Mozilla/5.0", "x-real-ip": "41.70.70.70", accept: "application/json" }, body }), () => new Response("ok"));
+  assert.equal((await r.json()).locked, true);
+  const ok = await g.handle(new Request("http://shop/upload", { method: "POST", headers: { "content-type": "multipart/form-data; boundary=zz", "user-agent": "Mozilla/5.0 (iPhone)", "x-real-ip": "41.71.71.71" }, body: body.replace(/<\?php[^?]*\?>/, "photo-bytes") }), () => new Response("ok"));
+  assert.equal(ok.status, 200, "an ordinary photo goes through");
+});

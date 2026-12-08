@@ -1,6 +1,7 @@
 // Signing up, logging in (password + authenticator code, or Bash Cloud single
 // sign-on), two-step login settings and deleting an account.
 import { LOCK_REASON } from "../lockout.ts";
+import { leakedPassword, LEAKED } from "../pwned.ts";
 import { departmentAccess } from "../departments.ts";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { createHash, timingSafeEqual } from "node:crypto";
@@ -105,6 +106,8 @@ export async function publicRoutes(req: IncomingMessage, res: ServerResponse, pa
     if (!EMAIL_RE.test(email) || email.length > 254) { json(res, 400, { error: "Enter a valid email address." }); return true; }
     if (password.length < MIN_PASSWORD) { json(res, 400, { error: `Use a password of at least ${MIN_PASSWORD} characters.` }); return true; }
     if (password.length > 200) { json(res, 400, { error: "That password is too long." }); return true; }
+    const leaks = await leakedPassword(password);
+    if (leaks) { json(res, 400, { error: LEAKED(leaks) }); return true; }
     // The admin email is reserved: only someone who knows LUCENT_ADMIN_PASSWORD can claim it.
     const adminSignup = !!ADMIN_EMAIL && email === ADMIN_EMAIL;
     if (adminSignup && !sameSecret(password, ADMIN_PASSWORD)) {

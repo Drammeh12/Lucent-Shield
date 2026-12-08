@@ -51,7 +51,7 @@
       {
         title: "Create your account",
         pose: "point",
-        say: "First, create your account. Type your name, your email and a password of at least ten characters. Tick the box to agree to the Terms, which also means you promise to scan only what you own or are allowed to test. Then press Create account. Hosting on Bash Cloud? Tap Continue with Bash Cloud instead: Bash Cloud signs you in, with no new password.",
+        say: "First, create your account. Type your name, your email and a password of at least ten characters. Tick the box to agree to the Terms, which also means you promise to scan only what you own or are allowed to test. Then press Create account. Passwords found in data breaches are refused, so pick one of your own. Coming from Bash Cloud? You will see Continue with Bash Cloud instead: Bash Cloud signs you in, with no new password, and your apps are already connected.",
         async build(screen, api) {
           const name = field("Name"), email = field("Email"), pass = field("Password");
           const agree = check("I agree to the Terms and will only scan what I own or am authorised to test.");
@@ -213,15 +213,38 @@
       {
         title: "Shielded on Bash Cloud",
         pose: "cheer",
-        say: "Host your site on Bash Cloud and it is also shielded. The moment your app goes live, tap Protect it now, and it is connected in one step. Every visit then passes through Lucent Shield first. Attacks like SQL injection are blocked, in the address and in what people type into forms. Secret files stay private, password guessing and floods are slowed down, and anyone who keeps attacking is shut out for an hour. The missing security headers are added too. Your padlock says Shielded, and you can show a live badge on your site.",
+        say: "Host your site on Bash Cloud and it is shielded from its first visit. Open Lucent Shield from Bash Cloud and you are signed in with your app already connected: nothing to set up. Every visit passes through Lucent Shield first. An attack like SQL injection is blocked with a warning. A second attack gets a final warning. The third locks that browser, that session and that account out, and refreshing does not help. Attack tools are locked out on their first request, and hidden traps catch bots at once.",
         async build(screen, api) {
           const url = el("div", { class: "ls-row ls-url" }, el("span", { class: "sl", text: "🛡" }), el("b", { text: "myshop.apps.bashcloud.io" }), el("span", { class: "sl", text: "🛡" }));
-          const rows = [["r", "SQL injection", "GET /item?id=1 UNION…", "Blocked"], ["r", "Script in a form", "POST /contact", "Blocked"], ["a", "Password guessing", "11 tries in 5 minutes", "Slowed"], ["r", "Repeat attacker", "5 attacks in 10 minutes", "Shut out 1 h"]].map(([d, t, m, tag]) => hidden(row(d, t, m, tag, "g")));
+          const rows = [["a", "SQL injection", "GET /item?id=1 UNION…", "Warning 1 of 2"], ["a", "Script in a form", "POST /contact", "Final warning"], ["r", "Third attack", "Browser, session and account", "Locked out"], ["r", "sqlmap, an attack tool", "First request", "Locked out"], ["r", "Bot filled a hidden trap", "POST /signup", "Locked out"]].map(([d, t, m, tag]) => hidden(row(d, t, m, tag, d === "r" ? "r" : "a")));
           const lk = lock("green closed");
-          lk.style.zoom = "0.5"; // smaller here, so every blocked attempt fits on the screen
+          lk.style.zoom = "0.45"; // smaller here, so every blocked attempt fits on the screen
           screen.append(bar("Lucent Shield · Shielded"), body(url, lk, ...rows));
           await api.wait(900);
           for (const r of rows) await api.reveal(r, 650);
+        },
+      },
+      {
+        title: "More than attacks",
+        pose: "think",
+        say: "The shield also checks uploaded files, so a web shell hidden in a photo never reaches your server. It stops stolen password lists, where one visitor tries many different accounts. And it hides leaks on the way out: if your app crashes and shows its error, or a secret key slips into a page, your visitors never see it. Anyone locked out of one site is watched on every other site for a week, so each new customer makes everyone safer.",
+        async build(screen, api) {
+          const rows = [["r", "Web shell inside photo.jpg", "Upload refused", "Locked out"], ["r", "One visitor, 6 accounts in 10 min", "A stolen password list", "Stopped"], ["g", "Crash page with a stack trace", "Replaced before visitors saw it", "Leak hidden"], ["g", "AWS key in a page", "Hidden by Lucent Shield", "Leak hidden"], ["c", "Locked out elsewhere this week", "No first warning here", "Watched"]].map(([d, t, m, tag]) => hidden(row(d, t, m, tag, d === "r" ? "r" : d === "g" ? "g" : "")));
+          screen.append(bar("Lucent Shield · Shield activity"), body(...rows));
+          for (const r of rows) await api.reveal(r, 650);
+        },
+      },
+      {
+        title: "Hosted somewhere else?",
+        pose: "point",
+        say: "Hosted on Vercel, Railway or your own server? Open your app in Assets and tap Protect your app. Make a key and copy a few lines into your code. Lucent Shield Guard then blocks the same attacks, with the same two warnings and lock-out, across every copy of your app. And one more line lets it switch the attacker's account off in your own app.",
+        async build(screen, api) {
+          const code = el("div", { class: "ls-mono", text: "export function middleware(request) {\n  return guard.handle(request, () => NextResponse.next());\n}" });
+          code.style.whiteSpace = "pre-wrap";
+          const ok = hidden(el("div", { class: "ls-toast", text: "✓ Guard on: attacks blocked in your app" }));
+          screen.append(bar("Protect your app"), body(el("div", { class: "ls-h", text: "Block attacks: Next.js" }), code, btn("Copy"), ok));
+          await api.wait(1400);
+          await api.reveal(ok);
         },
       },
       {
@@ -251,13 +274,15 @@
       {
         title: "Why Lucent Shield",
         pose: "point",
-        say: "So why Lucent Shield? It checks both your code and your live site. It explains every problem in plain words, with the fix right beside it. It keeps watching after the first scan. On Bash Cloud, it blocks attacks live and adds the security headers your site is missing. It only ever tests what you own, and every action is recorded in a ledger nobody can quietly change. And it is priced in naira, for African businesses.",
+        say: "So why Lucent Shield? It checks both your code and your live site. It explains every problem in plain words, with the fix right beside it. It keeps watching after the first scan. It blocks attacks live, on Bash Cloud or in your own app with the Guard, gives two warnings and then locks attackers out. And we test it against real attacks and publish the results, including the misses. It only ever tests what you own, and every action is recorded in a ledger nobody can quietly change. And it is priced in naira, for African businesses.",
         async build(screen, api) {
           const rows = [
             ["g", "Code and live site", "White box and black box"],
             ["g", "Plain words, real fixes", "The fix beside every problem"],
             ["g", "Watches live", "Checks every few seconds"],
-            ["g", "Blocks attacks live", "On Bash Cloud: forms, floods, headers"],
+            ["g", "Blocks attacks anywhere", "Built into Bash Cloud; Guard for other hosts"],
+            ["g", "Two warnings, then locked out", "Browser, session and account"],
+            ["g", "Measured, not promised", "1,246 test attacks; results published"],
             ["g", "Only what you own", "Permission and ownership, recorded"],
             ["g", "Priced for Africa", "Plans from ₦5,000 a month"],
           ].map(([d, t, m]) => hidden(row(d, t, m)));
@@ -268,7 +293,7 @@
       {
         title: "You're ready",
         pose: "cheer",
-        say: "That's everything: secure your account with your phone, choose a scan, give permission, prove ownership for websites, apply the fixes, then press Monitor. And for full shielding, host your site on Bash Cloud. You can watch this video again any time from the top of your dashboard. Stay safe out there!",
+        say: "That's everything: secure your account with your phone, choose a scan, give permission, prove ownership for websites, apply the fixes, then press Monitor. And for full shielding, host your site on Bash Cloud, or add the Guard to your app. You can watch this video again any time from the top of your dashboard. Stay safe out there!",
         async build(screen, api) {
           const hero = el("div", { class: "ls-hero" }, lock("green closed"), el("h3", { text: "You're ready" }), el("p", { text: "Scan · Detect · Secure" }));
           screen.append(hero);

@@ -781,7 +781,7 @@
       <div class="state">${STATE_LABEL[a.shield]}</div>
       ${pills ? `<div class="counts">${pills}</div>` : ""}
       ${a.lastScanAt ? `<div class="scanned">scanned ${timeAgo(a.lastScanAt)}</div>` : ""}
-      ${(a.kind === "web" || a.kind === "repo") && can("assets.write") ? `<button class="linkbtn appkey" data-act="appkey" type="button" title="Let your app report sign-ins and errors to Detective">Connect your app (SDK)</button>` : ""}
+      ${(a.kind === "web" || a.kind === "repo") && can("assets.write") ? `<button class="linkbtn appkey" data-act="appkey" type="button" title="Block attacks in your app wherever it is hosted, and report sign-ins and errors to Detective">${a.provider === "bashcloud" ? "Connect your app (SDK)" : "Protect your app (Guard)"}</button>` : ""}
       <div class="actions">${!can("assets.write") || a.kind === "host" ? "" : unverified ? `<button data-act="verify">Verify ownership</button>` : `<button data-act="scan">Scan now</button>`}${a.lastScanAt ? `<button data-act="view">Report</button>` : ""}</div>
     </div>`;
   }
@@ -809,23 +809,29 @@
     };
   }
 
-  /** A key for the SDK, shown once, with what to put in the app. */
+  /** A key for the app, shown once, with what to put in it: the Guard (blocking) and the SDK (reporting). */
   async function openAppKey(id) {
     const a = ASSETS.find((x) => x.id === id); if (!a) return;
     let cur = {}; try { cur = await api(`/api/v1/assets/${id}/app-key`); } catch {}
-    const d = drawer(`<h2>Connect ${esc(a.name)} to Detective</h2>
-      <p>The Lucent Shield SDK runs inside your app and reports failed and successful sign-ins, refused requests and errors every 30 seconds. Detective then spots password guessing, account takeovers, people probing pages they should not open, and error spikes after a deployment.</p>
-      <p class="faint small">It never sends request bodies, headers, cookies or query strings, and user names are hashed before they leave your server.${cur.exists ? ` A key already exists${cur.lastUsedAt ? `, last used ${timeAgo(cur.lastUsedAt)}` : ", not used yet"}: making a new one stops the old one.` : ""}</p>
+    let gd = null; if (cur.exists) { try { gd = await api(`/api/v1/assets/${id}/guard`); } catch {} }
+    const guardList = gd ? `<h3 class="fh3">Guard: who is locked out</h3><p class="faint small">${gd.blocked24h} attack${gd.blocked24h === 1 ? "" : "s"} blocked in the last 24 hours.</p>${gd.blocked.length ? `<table class="tbl"><thead><tr><th>Who</th><th>Locked out</th><th>Since</th><th></th></tr></thead><tbody>${gd.blocked.map((b) => `<tr><td>${esc(b.what)}</td><td>${b.until ? `until ${new Date(b.until).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}` : "for good"}</td><td>${timeAgo(b.since)}</td><td><button class="ghost small" data-unblock="${esc(b.id)}" type="button">Lift</button></td></tr>`).join("")}</tbody></table>` : `<p class="faint small">Nobody is locked out.</p>`}` : "";
+    const d = drawer(`<h2 style="padding-right:36px">Protect ${esc(a.name)}</h2>
+      <p><b>Hosted on Vercel, Railway, Render or your own server?</b> Add Lucent Shield Guard to your app. It blocks SQL injection, script injection, command injection, path traversal and requests for secret files before your code sees them. The first and second attack get a warning; the third locks that browser, session and phone out of your app, across every copy of it, and can switch the attacker's account off. Blocks never rely on a shared network address alone.</p>
+      <p class="faint small">Apps on Bash Cloud already have all of this without adding anything. The same key also lets the SDK report sign-ins, refused requests and errors to Detective. Nothing your visitors type is ever sent to Lucent Shield.${cur.exists ? ` A key already exists${cur.lastUsedAt ? `, last used ${timeAgo(cur.lastUsedAt)}` : ", not used yet"}: making a new one stops the old one.` : ""}</p>
       <div class="arow2"><button class="btn small" id="mkKey" type="button">${cur.exists ? "Make a new key" : "Make a key"}</button>${cur.exists ? `<button class="ghost small" id="rmKey" type="button">Delete the key</button>` : ""}</div>
-      <div id="keyOut"></div>`);
+      <div id="keyOut"></div>${guardList}`);
+    d.querySelectorAll("[data-unblock]").forEach((b) => { b.onclick = async () => {
+      if (!confirm("Lift this lock-out? Only do this if you know it was a real visitor.")) return;
+      try { await api(`/api/v1/assets/${id}/guard/unblock`, { method: "POST", body: { id: b.dataset.unblock } }); b.closest("tr").remove(); } catch (ex) { alert(ex.message); }
+    }; });
     d.querySelector("#mkKey").onclick = async () => {
       try {
         const r = await api(`/api/v1/assets/${id}/app-key`, { method: "POST" });
         d.querySelector("#keyOut").innerHTML = `<div class="pnl verdict">${ic("key", 18)}<div><b>Copy this key now.</b> It is shown only once. Put it in your app's environment as LUCENT_APP_KEY.</div></div>
           <pre class="cmd" id="kKey">${esc(r.key)}</pre><button class="ghost small" data-copy="kKey" type="button">Copy</button>
           <h3 class="fh3">Add it to your app</h3>
-          <div class="langs" role="tablist">${[["node", "Node.js"], ["python", "Python"], ["go", "Go"], ["java", "Java"]].map(([k, n], i) => `<button class="ghost small${i ? "" : " on"}" role="tab" aria-selected="${!i}" data-lang="${k}" type="button">${n}</button>`).join("")}</div>
-          <pre class="cmd" id="kCode">${esc(r.node)}</pre><button class="ghost small" data-copy="kCode" type="button">Copy</button>`;
+          <div class="langs" role="tablist">${[["guardNext", "Block attacks: Next.js"], ["guardExpress", "Block attacks: Express"], ["paste", "Paste guard"], ["node", "Report: Node.js"], ["python", "Python"], ["go", "Go"], ["java", "Java"]].map(([k, n], i) => `<button class="ghost small${i ? "" : " on"}" role="tab" aria-selected="${!i}" data-lang="${k}" type="button">${n}</button>`).join("")}</div>
+          <pre class="cmd" id="kCode">${esc(r.guardNext)}</pre><button class="ghost small" data-copy="kCode" type="button">Copy</button>`;
         d.querySelector("#mkKey").remove();
         d.querySelectorAll("[data-lang]").forEach((b) => { b.onclick = () => { d.querySelectorAll("[data-lang]").forEach((x) => { x.classList.toggle("on", x === b); x.setAttribute("aria-selected", String(x === b)); }); d.querySelector("#kCode").textContent = r[b.dataset.lang] || ""; }; });
         d.querySelectorAll("[data-copy]").forEach((b) => { b.onclick = async () => { try { await navigator.clipboard.writeText(d.querySelector("#" + b.dataset.copy).textContent); b.textContent = "Copied"; } catch { b.textContent = "Select and copy"; } }; });
@@ -1247,6 +1253,20 @@
       <main class="formside"><div class="box">${inner}</div></main>
     </div>`;
   }
+  /**
+   * "Continue with Bash Cloud" shows only to people who came from Bash Cloud (a link from it, or
+   * an address with ?from=bashcloud). Someone who found Lucent Shield by itself signs up with email.
+   */
+  function fromBashCloud() {
+    try {
+      const q = new URLSearchParams(location.search);
+      if (q.get("from") === "bashcloud" || location.pathname.startsWith("/sso/bashcloud")) { sessionStorage.setItem("ls-from-bc", "1"); return true; }
+      if (sessionStorage.getItem("ls-from-bc") === "1") return true;
+      const ref = document.referrer ? new URL(document.referrer).origin : "";
+      if (ref && BASHCLOUD && ref === new URL(BASHCLOUD).origin) { sessionStorage.setItem("ls-from-bc", "1"); return true; }
+    } catch { /* storage or a bad address: just not shown */ }
+    return false;
+  }
   function loginView(signupsOpen = true, mode = "login", link = null) {
     const signup = mode === "signup";
     root.innerHTML = authFrame(`
@@ -1254,7 +1274,7 @@
       <h1>${signup ? "Create your account" : "Log in to Lucent Shield"}</h1>
       <p>${signup ? "Scan the code and websites you own, and see exactly how to fix what is exposed." : "Welcome back. Log in to see your assets."}</p>
       ${link ? `<div class="pnl note-pnl">${ic("server", 16)}<div>You already have a Lucent Shield account with <b>${esc(link.email)}</b>. Log in once to link it to your Bash Cloud account. After that, Bash Cloud signs you in.</div></div>` : ""}
-      ${BASHCLOUD && !link ? `<a class="bcbtn" href="${esc(BASHCLOUD)}/?to=lucent-shield"><img src="/bashcloud-mark.svg" alt="">Continue with Bash Cloud</a>
+      ${BASHCLOUD && !link && fromBashCloud() ? `<a class="bcbtn" href="${esc(BASHCLOUD)}/?to=lucent-shield"><img src="/bashcloud-mark.svg" alt="">Continue with Bash Cloud</a>
         <div class="bcnote">Hosting on Bash Cloud? Use your Bash Cloud account: no new password.</div>
         <div class="or"><span>or ${signup ? "create an account with email" : "log in with email"}</span></div>` : ""}
       <form id="authForm" novalidate>

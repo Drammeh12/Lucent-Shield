@@ -435,49 +435,43 @@ window.LucentWorkspace = function (h) {
   }
 
   const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  // From Bash Cloud: the app is connected at once. Deploying on Bash Cloud already means
+  // Lucent Shield protects it (Bash Cloud's terms), so there is no extra permission screen:
+  // the person sees it being connected, then lands on their dashboard.
   function protectView(app, onDone) {
     root.innerHTML = `<div class="login onboard"><div class="box wide protect">
       <div class="pill"><span class="d"></span>From Bash Cloud</div>
-      <h1>Let's protect your application</h1>
+      <h1>Connecting ${esc(app.name)}</h1>
       <div class="appcard"><div class="ac-ic">${ic("globe", 22)}</div><div><b>${esc(app.name)}</b><div class="mono sub">${esc(app.url)}</div>${app.commit ? `<div class="sub">Version ${esc(String(app.commit).slice(0, 7))}${app.branch ? ` on ${esc(app.branch)}` : ""}</div>` : ""}</div></div>
-      <p>Lucent Shield will register this app, assess it from the outside, and keep monitoring it. Apps you deploy on Bash Cloud later are connected and assessed the same way, without asking again. Bash Cloud vouches that you own it, so there is nothing to verify.</p>
-      <div class="pnl note-pnl">${ic("server", 16)}<div><b>What Bash Cloud shares with Lucent Shield.</b> Your app's name, address and domains; its repository address, branch and deployed version; failed deployments and crashes; and a summary of the attacks the shield blocked. Not your code, your database, your secrets or your visitors' data. Lucent Shield reads your code only if you add the repository yourself, and never changes your app unless you allow repairs in Bash Cloud.</div></div>
-      <label class="agree"><input type="checkbox" id="pAgree"><span>I own this application and permit Lucent Shield to assess it, and the apps I deploy on Bash Cloud from now on, using read-only checks, as set out in the <a href="/terms" target="_blank" rel="noopener">terms</a>. This permission is recorded.</span></label>
-      <div class="arow"><button class="ghost" id="pLater" type="button">Maybe later</button><button class="btn" id="pGo" type="button" disabled>Integrate application</button></div>
-      <ol class="steps" id="pSteps" hidden></ol>
+      <p class="sub">Every app on Bash Cloud comes with Lucent Shield. Bash Cloud vouches that it is yours, so there is nothing to verify and nothing to set up. Bash Cloud shares only your app's name, address, repository and version, failed deployments and crashes, and a summary of blocked attacks: never your code, database, secrets or visitors' data (<a href="/terms" target="_blank" rel="noopener">terms</a>).</p>
+      <ol class="steps" id="pSteps"></ol>
       <div class="err" id="pErr" role="alert"></div>
     </div></div>`;
-    const go = document.getElementById("pGo");
-    document.getElementById("pAgree").onchange = (e) => { go.disabled = !e.target.checked; };
-    document.getElementById("pLater").onclick = async () => { await api("/api/v1/integrations/bashcloud/later", { method: "POST" }).catch(() => {}); onDone(); };
-    go.onclick = async () => {
-      go.disabled = true;
-      document.getElementById("pLater").hidden = true;
-      const list = document.getElementById("pSteps");
-      list.hidden = false;
-      const LABELS = ["Connecting to Bash Cloud", "Verifying the deployment", "Registering the application", "Recording your permission", "Running the first security assessment", "Turning on monitoring"];
-      list.innerHTML = LABELS.map((l, i) => `<li data-i="${i}" class="${i === 0 ? "run" : ""}"><span class="sd"></span><div><b>${l}</b><div class="sub"></div></div></li>`).join("");
+    const list = document.getElementById("pSteps");
+    const LABELS = ["Connecting to Bash Cloud", "Verifying the deployment", "Registering the application", "Recording the permission", "Running the first security assessment", "Turning on monitoring"];
+    list.innerHTML = LABELS.map((l, i) => `<li data-i="${i}" class="${i === 0 ? "run" : ""}"><span class="sd"></span><div><b>${l}</b><div class="sub"></div></div></li>`).join("");
+    (async () => {
       let r;
       try { r = await api("/api/v1/integrations/bashcloud/integrate", { method: "POST" }); }
-      catch (ex) { document.getElementById("pErr").textContent = ex.message; go.disabled = false; return; }
-      // Show each step as the server reported it, in order. Steps it did not reach stay grey.
+      catch (ex) { document.getElementById("pErr").textContent = ex.message; root.querySelector(".protect").insertAdjacentHTML("beforeend", `<button class="btn" id="pEnter" type="button">Continue to the dashboard</button>`); document.getElementById("pEnter").onclick = () => onDone(); return; }
       const items = [...list.children];
       for (let i = 0; i < items.length; i++) {
-        const s = r.steps[i];
-        items[i].className = s ? (s.ok ? "ok" : "bad") : "skip";
-        if (s) items[i].querySelector(".sub").textContent = s.detail;
+        const st = r.steps[i];
+        items[i].className = st ? (st.ok ? "ok" : "bad") : "skip";
+        if (st) items[i].querySelector(".sub").textContent = st.detail;
         if (items[i + 1] && r.steps[i + 1]) items[i + 1].className = "run";
-        await wait(s ? 420 : 0);
+        await wait(st ? 350 : 0);
       }
       const box = root.querySelector(".protect");
       if (r.ok) {
-        box.insertAdjacentHTML("beforeend", `<div class="pnl verdict ok">${ic("shield", 18)}<div><b>Your application is now connected.</b> ${esc(r.asset.name)} is in your overview.</div></div><button class="btn" id="pEnter" type="button">Open my dashboard</button>`);
-        document.getElementById("pEnter").onclick = () => onDone(r.asset.id);
+        box.insertAdjacentHTML("beforeend", `<div class="pnl verdict ok">${ic("shield", 18)}<div><b>${esc(r.asset.name)} is protected and watched live.</b> Opening your dashboard…</div></div>`);
+        await wait(1400);
+        onDone(r.asset.id);
       } else {
-        box.insertAdjacentHTML("beforeend", `<div class="pnl verdict bad">${ic("alert", 18)}<div><b>Not connected yet.</b> Fix what is shown above, then open Lucent Shield from Bash Cloud again.</div></div><button class="btn" id="pEnter" type="button">Continue to the dashboard</button>`);
+        box.insertAdjacentHTML("beforeend", `<div class="pnl verdict bad">${ic("alert", 18)}<div><b>Not connected yet.</b> Fix what is shown above, then open Lucent Shield from Bash Cloud again. Attacks on the app are still blocked meanwhile.</div></div><button class="btn" id="pEnter" type="button">Continue to the dashboard</button>`);
         document.getElementById("pEnter").onclick = () => onDone();
       }
-    };
+    })();
   }
 
   /* ---------------- findings ---------------- */

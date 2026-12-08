@@ -200,10 +200,25 @@ export async function fromBashCloud(a: Asset, type: string, data: any): Promise<
   }
 }
 
+/** The guard in an app hosted elsewhere blocked (or locked out) an attacker: show it on the map. */
+export async function fromGuard(a: Asset, e: { locked: boolean; rule: string; path: string }): Promise<void> {
+  const until = new Date(Date.now() + 5 * 60_000).toISOString();
+  const issues = ((store.get(a.id)?.live?.issues ?? []) as any[]).filter((i) => i.kind === "guard-attacks" && (!i.until || Date.parse(i.until) > Date.now()));
+  const prev = issues.find((i) => i.level === "amber");
+  const count = (prev ? Number(prev.count ?? 0) : 0) + 1;
+  const list: (Omit<LiveIssue, "id" | "since"> & { count?: number })[] = [{ node: "api", level: "amber", source: "live", until, title: "Attacks blocked just now", where: a.target, count,
+    detail: `Lucent Shield Guard in your app stopped ${count} attack${count === 1 ? "" : "s"} in the last few minutes, before ${count === 1 ? "it" : "they"} reached your code (latest: ${e.rule || "an attack"}${e.path ? ` on ${e.path}` : ""}). Attackers get two warnings, then are locked out.`,
+    fix: "Nothing to do: they were blocked. See who tried on the asset's Guard panel." }];
+  if (e.locked || issues.some((i) => i.level === "red")) list.push({ node: "api", level: "red", source: "live", until, title: "An attacker was locked out", where: a.target,
+    detail: "Someone attacked again after two warnings, so their browser, session and phone on its network are locked out of your app.", fix: "Nothing to do. If your app passes an onLock hook to the guard, their account was switched off too. You can lift a lock-out on the Guard panel." });
+  await reconcile(a, "guard-attacks", list);
+}
+
 /** Attack notes fade after five minutes without new attacks. */
 async function expire(a: Asset): Promise<void> {
   const old = (a.live?.issues ?? []).filter((i) => i.until && Date.parse(i.until) < Date.now());
-  if (old.length) await reconcile(a, "bc-attacks", (a.live!.issues as any[]).filter((i) => i.kind === "bc-attacks" && !old.includes(i)));
+  if (!old.length) return;
+  for (const kind of ["bc-attacks", "guard-attacks"]) if (old.some((i: any) => i.kind === kind)) await reconcile(a, kind, (a.live!.issues as any[]).filter((i) => i.kind === kind && !old.includes(i)));
 }
 
 async function checkOne(a: Asset, force = false): Promise<void> {

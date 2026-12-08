@@ -1,0 +1,120 @@
+// Lucent Shield Guard: blocking for apps hosted anywhere (Vercel, Railway, their own
+// servers). Two warnings, then the browser, session and phone are locked out, across every
+// copy of the app; the app's onLock hook switches the account off; neighbours on the same
+// shared network address are never caught; the owner can see and lift every lock-out.
+import { test, before, after } from "node:test";
+import assert from "node:assert/strict";
+import { spawn, type ChildProcess } from "node:child_process";
+import { createServer, type Server } from "node:http";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { LucentGuard, inspect } from "../sdk/node/lucent-guard.mjs";
+
+const ROOT = join(import.meta.dirname, "..");
+let proc: ChildProcess, base = "", dataDir = "";
+before(async () => {
+  dataDir = mkdtempSync(join(tmpdir(), "ls-guard-"));
+  const port = 20000 + Math.floor(Math.random() * 30000);
+  base = `http://127.0.0.1:${port}`;
+  const env: NodeJS.ProcessEnv = { ...process.env, PORT: String(port), LUCENT_DATA_DIR: dataDir, LUCENT_TICK_MS: "3600000", LUCENT_REQUIRE_2FA: "0" };
+  delete env.LUCENT_LIMITS;
+  proc = spawn(process.execPath, [...process.execArgv, join(ROOT, "src/server/server.ts")], { env, stdio: "ignore" });
+  for (let i = 0; i < 100; i++) { try { await fetch(base + "/api/auth"); break; } catch { await new Promise((r) => setTimeout(r, 100)); } }
+});
+after(() => { proc?.kill(); rmSync(dataDir, { recursive: true, force: true }); });
+async function call(path: string, method = "GET", body?: unknown, cookie = "") {
+  const r = await fetch(base + path, { method, headers: { ...(body ? { "content-type": "application/json" } : {}), ...(cookie ? { cookie } : {}) }, body: body ? JSON.stringify(body) : undefined });
+  const raw = await r.text(); let data: any = null; try { data = JSON.parse(raw); } catch { /* text */ }
+  return { status: r.status, data, cookie: (r.headers.get("set-cookie") ?? "").split(";")[0] };
+}
+
+test("the rules: attacks are caught, ordinary requests are not", () => {
+  for (const x of [{ path: "/.env" }, { path: "/search", query: "q=1%20UNION%20SELECT%20password%20FROM%20users" }, { path: "/x", query: "id=1%27%20OR%20%271%27%3D%271" },
+    { path: "/api/login", body: JSON.stringify({ email: "' or 1=1 --", password: "x" }), contentType: "application/json" }, { path: "/c", body: "msg=%3Cscript%3Ealert(1)%3C%2Fscript%3E", contentType: "application/x-www-form-urlencoded" },
+    { path: "/p", query: "u=%26%23106%3Bavascript%3Aalert(1)" }]) assert.ok(inspect(x), JSON.stringify(x));
+  for (const x of [{ path: "/" }, { path: "/shop", query: "q=tomatoes%20and%20peppers" }, { path: "/api/login", body: JSON.stringify({ email: "ada@example.com", password: "Correct-Horse-9" }), contentType: "application/json" },
+    { path: "/post", body: JSON.stringify({ text: "Select the best one and drop it at Mama Bisi's shop" }), contentType: "application/json" }]) assert.equal(inspect(x), null, JSON.stringify(x));
+});
+
+test("an app on another host: two warnings, then locked out everywhere the app runs; the owner can lift it", async (t) => {
+  const me = (await call("/api/signup", "POST", { name: "Ada", email: "ada@shop.ng", password: "Ada-Long-Password-1", terms: true })).cookie;
+  const app = (await call("/api/assets", "POST", { name: "shop", kind: "web", target: "https://shop.example.ng", authorized: true }, me)).data.asset;
+  const key = (await call(`/api/v1/assets/${app.id}/app-key`, "POST", {}, me)).data.key;
+  assert.match(key, /^lsk_/);
+  assert.equal((await fetch(`${base}/api/v1/guard/bans`, { headers: { authorization: "Bearer lsk_" + "x".repeat(43) } })).status, 401, "a wrong key gets nothing");
+
+  // The customer's app (on Vercel, say): plain Node http with a JSON body parser, then the guard.
+  const locked: string[] = [];
+  const guard = new LucentGuard({ url: base, key, onLock: (req: any) => { locked.push(String(req.headers.cookie).match(/sid=(\w+)/)?.[1] ?? "?"); } });
+  const mw = guard.express();
+  const shop: Server = createServer((req: any, res) => {
+    const chunks: Buffer[] = [];
+    req.on("data", (c: Buffer) => chunks.push(c));
+    req.on("end", () => {
+      if (chunks.length) { try { req.body = JSON.parse(Buffer.concat(chunks).toString()); } catch { req.body = Buffer.concat(chunks).toString(); } }
+      req.ip = String(req.headers["x-test-ip"] ?? "41.1.1.1");
+      mw(req, res, () => { res.setHeader("content-type", "application/json"); res.end(JSON.stringify({ ok: true })); });
+    });
+  });
+  await new Promise<void>((r) => shop.listen(0, "127.0.0.1", () => r()));
+  t.after(() => shop.close());
+  const shopUrl = `http://127.0.0.1:${(shop.address() as any).port}`;
+
+  const phone = { "user-agent": "Mozilla/5.0 (iPhone; CPU iPhone OS 18_1)", "accept-language": "en-NG", "x-test-ip": "105.3.3.3" };
+  const first = await fetch(shopUrl + "/", { headers: phone });
+  const mark = (first.headers.get("set-cookie") ?? "").split(";")[0];
+  assert.match(mark, /^__ls_v=[a-f0-9]{32}$/, "the browser gets its mark");
+  const cookie = `${mark}; sid=${"a".repeat(30)}`;
+  const visit = (path: string, extra: Record<string, string> = {}, body?: unknown) => fetch(shopUrl + path, { method: body ? "POST" : "GET", headers: { ...phone, cookie, accept: "application/json", ...(body ? { "content-type": "application/json" } : {}), ...extra }, body: body ? JSON.stringify(body) : undefined })
+    .then(async (r) => ({ status: r.status, data: await r.json().catch(() => null) }));
+
+  assert.equal((await visit("/products")).status, 200);
+  const w1 = await visit("/search?q=1%27%20OR%20%271%27%3D%271");
+  assert.equal(w1.status, 403);
+  assert.match(w1.data.error, /Warning 1 of 2/);
+  const w2 = await visit("/api/login", {}, { email: "' or 1=1 --", password: "x" });
+  assert.match(w2.data.error, /Final warning \(2 of 2\)/, "an attack in the form gets the final warning");
+  assert.equal((await visit("/products")).status, 200, "after a warning, the site still works");
+  assert.deepEqual(locked, []);
+  // Third attempt, from mobile data instead of Wi-Fi: still the same browser.
+  const third = await visit("/search?q=%3Cscript%3Ealert(1)%3C/script%3E", { "x-test-ip": "102.2.2.2" });
+  assert.equal(third.status, 403);
+  assert.equal(third.data.locked, true);
+  assert.deepEqual(locked, ["a".repeat(30)], "onLock got the attacker's request, so the app can switch the account off");
+  assert.equal((await visit("/products")).status, 403, "locked out of the whole site");
+
+  // Another copy of the app (another serverless instance): it learns the lock-out from Lucent Shield.
+  const other = new LucentGuard({ url: base, key });
+  const viaOther = await other.handle(new Request(shopUrl + "/products", { headers: { ...phone, cookie, accept: "application/json" } }), () => new Response("ok"));
+  assert.equal(viaOther.status, 403, "every copy of the app agrees");
+  // The same phone with cookies cleared, back on the network of its first attacks: still locked (for a day).
+  const cleared = await other.handle(new Request(shopUrl + "/products", { headers: { ...phone, "x-real-ip": "105.3.3.3", accept: "application/json" } }), () => new Response("ok"));
+  assert.equal(cleared.status, 403);
+  // A neighbour on the same shared mobile-network address, on another phone: not affected.
+  const neighbour = await other.handle(new Request(shopUrl + "/products", { headers: { "user-agent": "Mozilla/5.0 (Linux; Android 14; TECNO)", "x-real-ip": "105.3.3.3" } }), () => new Response("ok"));
+  assert.equal(neighbour.status, 200, "neighbours on a shared address are never caught");
+
+  // The owner sees it, on the map and the guard panel, and can lift a lock-out.
+  const panel = (await call(`/api/v1/assets/${app.id}/guard`, "GET", undefined, me)).data;
+  assert.ok(panel.blocked.length >= 2);
+  assert.deepEqual([...new Set(panel.blocked.map((b: any) => b.what))].sort(), ["Browser", "Logged-in session", "Phone on its network"]);
+  assert.equal(panel.recent[0].locked, true);
+  assert.equal(JSON.stringify(panel).includes("1=1"), false, "what the attacker typed is never stored");
+  const assets = (await call("/api/assets", "GET", undefined, me)).data.assets;
+  assert.ok(assets.find((a: any) => a.id === app.id).live.issues.some((i: any) => i.node === "api" && i.level === "red"), "the map's API part turns red");
+  for (const b of panel.blocked) assert.equal((await call(`/api/v1/assets/${app.id}/guard/unblock`, "POST", { id: b.id }, me)).status, 200);
+  const fresh = new LucentGuard({ url: base, key });
+  const back = await fresh.handle(new Request(shopUrl + "/products", { headers: { ...phone, cookie } }), () => new Response("ok"));
+  assert.equal(back.status, 200, "lifted by the owner");
+});
+
+test("if Lucent Shield cannot be reached, the guard still blocks and locks on its own", async () => {
+  const g = new LucentGuard({ url: "http://127.0.0.1:9", key: "lsk_" + "z".repeat(43) });
+  const h = { "user-agent": "curl/8", "x-real-ip": "8.8.8.8" };
+  const r = (q: string) => g.handle(new Request(`http://x/s?q=${q}`, { headers: { ...h, accept: "application/json" } }), () => new Response("ok"));
+  assert.match(await (await r("1%20UNION%20SELECT%20a%20FROM%20b")).text(), /Warning 1 of 2/);
+  await r("1%27%20OR%20%271%27%3D%271");
+  assert.equal((await (await r("%3Cscript%3E")).json()).locked, true);
+  assert.equal((await r("tomatoes")).status, 403);
+});

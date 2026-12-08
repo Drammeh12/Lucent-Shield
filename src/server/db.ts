@@ -224,6 +224,24 @@ const MIGRATIONS: string[] = [
      created_at TEXT NOT NULL, paid_at TEXT, channel TEXT, applied INTEGER NOT NULL DEFAULT 0, plan_until TEXT
    );
    CREATE INDEX payments_org ON payments(org_id, created_at);`,
+
+  // 12: Lucent Shield Guard, for apps hosted anywhere: attacks counted per visitor fingerprint
+  // (browser, session, phone on its network; never a bare address) and who is locked out.
+  `CREATE TABLE guard_strikes (
+     asset_id TEXT NOT NULL REFERENCES assets(id) ON DELETE CASCADE,
+     id TEXT NOT NULL, at INTEGER NOT NULL
+   );
+   CREATE INDEX guard_strikes_id ON guard_strikes(asset_id, id, at);
+   CREATE TABLE guard_bans (
+     asset_id TEXT NOT NULL REFERENCES assets(id) ON DELETE CASCADE,
+     id TEXT NOT NULL, until INTEGER, at INTEGER NOT NULL,
+     PRIMARY KEY (asset_id, id)
+   );
+   CREATE TABLE guard_events (
+     asset_id TEXT NOT NULL REFERENCES assets(id) ON DELETE CASCADE,
+     at TEXT NOT NULL, kind TEXT NOT NULL, rule TEXT NOT NULL, path TEXT NOT NULL, method TEXT NOT NULL, ip TEXT NOT NULL, strike INTEGER NOT NULL, locked INTEGER NOT NULL
+   );
+   CREATE INDEX guard_events_asset ON guard_events(asset_id, at);`,
 ];
 
 function migrate(): void {

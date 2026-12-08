@@ -156,7 +156,7 @@ export function recordStandingPermission(org: Org, asset: Asset, user: User, ip:
   record({ action: "authorization.granted", orgId: org.id, actorId: user.id, actorEmail: user.email, target: asset.target, detail: { reference }, ip });
 }
 
-export const STANDING = "Standing permission given when activating Lucent Shield from Bash Cloud: assess the apps I deploy on Bash Cloud";
+export const STANDING = "Standing permission given by deploying on Bash Cloud (its terms: every app comes with Lucent Shield) and opening Lucent Shield from it: assess and monitor the apps I deploy on Bash Cloud";
 
 /**
  * Handles a deployment event for a linked person: registers the app in their

@@ -25,6 +25,7 @@ import { departmentRoutes } from "./routes/departments.ts";
 import { cloudRoutes } from "./routes/cloud.ts";
 import { overviewRoutes } from "./routes/overview.ts";
 import { sdkRoutes, sdkPublicRoutes } from "./routes/sdk.ts";
+import { guardRoutes, guardPublicRoutes } from "./routes/guard.ts";
 import { billingRoutes, billingPublicRoutes } from "./routes/billing.ts";
 import { agentRoutes, agentPublicRoutes } from "./routes/agents.ts";
 import { scopeFor } from "./departments.ts";
@@ -84,6 +85,7 @@ async function api(req: IncomingMessage, res: ServerResponse, url: URL): Promise
   if (await integrationPublicRoutes(req, res, path, method)) return;
   if (await agentPublicRoutes(req, res, path, method)) return;
   if (await sdkPublicRoutes(req, res, path, method)) return;
+  if (await guardPublicRoutes(req, res, path, method)) return;
   if (await billingPublicRoutes(req, res, path, method)) return;
 
   const s = sessionOf(req);
@@ -102,7 +104,7 @@ async function api(req: IncomingMessage, res: ServerResponse, url: URL): Promise
   // The favicon of a site, fetched server-side so the page can show it under its strict CSP.
   if (path === "/api/favicon" && method === "GET") return favicon(res, url);
 
-  for (const route of [overviewRoutes, sdkRoutes, billingRoutes, healerRoutes, adminRoutes, orgRoutes, ledgerRoutes, integrationRoutes, findingRoutes, incidentRoutes, complianceRoutes, departmentRoutes, cloudRoutes, agentRoutes, assetRoutes]) if (await route(ctx)) return;
+  for (const route of [overviewRoutes, sdkRoutes, guardRoutes, billingRoutes, healerRoutes, adminRoutes, orgRoutes, ledgerRoutes, integrationRoutes, findingRoutes, incidentRoutes, complianceRoutes, departmentRoutes, cloudRoutes, agentRoutes, assetRoutes]) if (await route(ctx)) return;
   json(res, 404, { error: "Unknown endpoint." });
 }
 

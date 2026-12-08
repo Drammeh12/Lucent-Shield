@@ -66,7 +66,7 @@ export interface Org {
 }
 
 /** A problem live monitoring saw. node: where it shows on the map. */
-export interface LiveIssue { id: string; node: "code" | "api" | "db" | "server"; level: "red" | "amber"; title: string; detail: string; where?: string; fix: string; since: string; source: "live" | "bashcloud"; until?: string; kind?: string }
+export interface LiveIssue { id: string; node: "code" | "api" | "db" | "server"; level: "red" | "amber"; title: string; detail: string; where?: string; fix: string; since: string; source: "live" | "bashcloud"; until?: string; kind?: string; count?: number }
 
 export interface Asset {
   id: string;

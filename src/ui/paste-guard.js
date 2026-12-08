@@ -1,5 +1,6 @@
 /*
- * Paste guard (Lucent Shield). Refuses pasting or dropping attack code (SQL injection,
+ * Paste guard (Lucent Shield). Adds a hidden trap field to every form (filled in only by
+ * bots), and refuses pasting or dropping attack code (SQL injection,
  * script injection and similar) into any field on this site, and says why. Ordinary
  * text, emails and passwords paste normally, so password managers keep working.
  * This is the first line only: the server-side shield checks everything that is sent,
@@ -64,5 +65,18 @@
     if (!field(e.target)) return;
     if ((e.inputType === "insertFromPaste" || e.inputType === "insertFromDrop" || e.inputType === "insertReplacementText") && looksBad(e.data || (e.dataTransfer && e.dataTransfer.getData("text")) || "")) { e.preventDefault(); warn(MSG); }
   }, true);
+  // The trap: a hidden field in every form. People never see it or reach it with the keyboard;
+  // bots fill in every field they find. Filled in, the shield locks the sender out at once.
+  function trap(form) {
+    if (!form || form.querySelector("input[name=lucent_hp]") || form.closest("[data-no-trap]")) return;
+    var i = document.createElement("input");
+    i.type = "text"; i.name = "lucent_hp"; i.value = ""; i.tabIndex = -1;
+    i.setAttribute("autocomplete", "off"); i.setAttribute("aria-hidden", "true");
+    i.style.cssText = "position:absolute!important;left:-10000px!important;top:auto!important;width:1px!important;height:1px!important;opacity:0!important;pointer-events:none!important";
+    form.appendChild(i);
+  }
+  function trapAll() { var f = document.forms; for (var k = 0; k < f.length; k++) trap(f[k]); }
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", trapAll); else trapAll();
+  if (window.MutationObserver) new MutationObserver(trapAll).observe(document.documentElement, { childList: true, subtree: true });
   window.__pasteGuard = { looksBad: looksBad };
 })();

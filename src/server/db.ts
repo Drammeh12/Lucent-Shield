@@ -242,6 +242,10 @@ const MIGRATIONS: string[] = [
      at TEXT NOT NULL, kind TEXT NOT NULL, rule TEXT NOT NULL, path TEXT NOT NULL, method TEXT NOT NULL, ip TEXT NOT NULL, strike INTEGER NOT NULL, locked INTEGER NOT NULL
    );
    CREATE INDEX guard_events_asset ON guard_events(asset_id, at);`,
+
+  // 13: the shared watchlist: someone locked out of one app protected by the Guard is watched on
+  // every other one for a week (a one-way fingerprint of the phone on its network).
+  `CREATE TABLE guard_watch (watch TEXT PRIMARY KEY, until INTEGER NOT NULL);`,
 ];
 
 function migrate(): void {

@@ -17,6 +17,8 @@ import { audit, need, sees, type Ctx } from "./ctx.ts";
 
 export const GUARD_STRIKES = 3;
 const WINDOW_MS = 24 * 60 * 60_000;
+const WATCH_MS = 7 * 24 * 60 * 60_000;
+const WATCH_ID = /^[a-f0-9]{32}$/;
 const SIG_MS = 24 * 60 * 60_000;
 const ID = /^(dev|ses|sig):[a-f0-9]{32}$/;
 const hash = (k: string) => createHash("sha256").update(k).digest("hex");
@@ -59,8 +61,13 @@ export async function guardPublicRoutes(req: IncomingMessage, res: ServerRespons
       const c = (db.prepare("SELECT COUNT(*) AS c FROM guard_strikes WHERE asset_id = ? AND id = ? AND at > ?").get(asset.id, id, now - WINDOW_MS) as { c: number }).c;
       n = Math.max(n, c);
     }
-    if (Math.random() < 0.02) db.prepare("DELETE FROM guard_strikes WHERE at < ?").run(now - WINDOW_MS);
-    const locked = n >= GUARD_STRIKES;
+    if (Math.random() < 0.02) { db.prepare("DELETE FROM guard_strikes WHERE at < ?").run(now - WINDOW_MS); db.prepare("DELETE FROM guard_watch WHERE until < ?").run(now); }
+    // Locked out of another app this week: no first warning here, straight to the final one.
+    const watch = WATCH_ID.test(String(b?.watch ?? "")) ? String(b.watch) : null;
+    const watched = !!watch && !!db.prepare("SELECT 1 FROM guard_watch WHERE watch = ? AND until > ?").get(watch, now);
+    if (watched) n += GUARD_STRIKES - 2;
+    // Attack tools and traps: locked out at once.
+    const locked = n >= GUARD_STRIKES || b?.instant === true;
     if (locked) {
       // Everything this attacker was seen as in the last day (the same browser earlier on another
       // network, an earlier session) is locked too, not only what this last request carried.
@@ -70,6 +77,7 @@ export async function guardPublicRoutes(req: IncomingMessage, res: ServerRespons
         db.prepare("INSERT INTO guard_bans (asset_id, id, until, at) VALUES (?, ?, ?, ?) ON CONFLICT(asset_id, id) DO UPDATE SET until = excluded.until, at = excluded.at").run(asset.id, id, id.startsWith("sig:") ? now + SIG_MS : null, now);
         db.prepare("DELETE FROM guard_strikes WHERE asset_id = ? AND id = ?").run(asset.id, id);
       }
+      if (watch) db.prepare("INSERT INTO guard_watch (watch, until) VALUES (?, ?) ON CONFLICT(watch) DO UPDATE SET until = excluded.until").run(watch, now + WATCH_MS);
       record({ action: "guard.locked-out", orgId: app.orgId, target: asset.target, detail: { asset: asset.id, rule: clip(b?.rule, 120) } });
     }
     db.prepare("INSERT INTO guard_events (asset_id, at, kind, rule, path, method, ip, strike, locked) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)")

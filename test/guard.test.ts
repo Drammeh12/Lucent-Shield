@@ -118,3 +118,32 @@ test("if Lucent Shield cannot be reached, the guard still blocks and locks on it
   assert.equal((await (await r("%3Cscript%3E")).json()).locked, true);
   assert.equal((await r("tomatoes")).status, 403);
 });
+
+test("tools, traps, scanning and the shared watchlist, for apps hosted anywhere", async () => {
+  const me = (await call("/api/signup", "POST", { name: "Kola", email: "kola@shop.ng", password: "Kola-Long-Password-1", terms: true })).cookie;
+  const mk = async (name: string) => { const a = (await call("/api/assets", "POST", { name, kind: "web", target: `https://${name}.example.ng`, authorized: true }, me)).data.asset; return (await call(`/api/v1/assets/${a.id}/app-key`, "POST", {}, me)).data.key; };
+  const A = new LucentGuard({ url: base, key: await mk("alpha") }), B = new LucentGuard({ url: base, key: await mk("beta") });
+  const hit = (g: any, path: string, headers: Record<string, string>, body?: string, status = 200) => g.handle(new Request(`http://site${path}`, { method: body ? "POST" : "GET", headers: { accept: "application/json", ...(body ? { "content-type": "application/x-www-form-urlencoded" } : {}), ...headers }, body }), () => new Response("ok", { status }));
+
+  // An attack tool: locked out on its first request.
+  const sqlmap = { "user-agent": "sqlmap/1.8.2#stable (https://sqlmap.org)", "x-real-ip": "41.20.20.20" };
+  assert.equal((await (await hit(A, "/", sqlmap)).json()).locked, true);
+  // The trap field: a bot fills it in, people leave it empty.
+  const bot = { "user-agent": "Mozilla/5.0 (Windows NT 10.0)", "x-real-ip": "41.21.21.21" };
+  assert.equal((await hit(A, "/signup", { ...bot, "user-agent": "Mozilla/5.0 (Macintosh)" }, "email=ada%40x.ng&lucent_hp=")).status, 200);
+  assert.equal((await (await hit(A, "/signup", bot, "email=b%40spam.example&lucent_hp=buy-now")).json()).locked, true);
+  // Scanning: scanner addresses the app does not have.
+  const scanner = { "user-agent": "Mozilla/5.0 (X11; Linux)", "x-real-ip": "41.22.22.22" };
+  for (const p of ["/wp-login.php", "/phpmyadmin/", "/shell.php"]) await hit(A, p, scanner, undefined, 404);
+  assert.equal((await hit(A, "/", scanner)).status, 403, "three scanner addresses: locked out");
+
+  // The watchlist: a phone locked out of alpha gets no first warning on beta.
+  const phone = { "user-agent": "Mozilla/5.0 (iPhone; CPU iPhone OS 18_1)", "accept-language": "en-NG", "x-real-ip": "105.30.30.30" };
+  for (let i = 0; i < 3; i++) await hit(A, `/s?q=${i}%27%20OR%20%271%27%3D%271`, phone);
+  assert.equal((await hit(A, "/", phone)).status, 403);
+  assert.equal((await hit(B, "/", phone)).status, 200, "watched, not blocked");
+  assert.match((await (await hit(B, "/s?q=1%20UNION%20SELECT%20a%20FROM%20b", phone)).json()).error, /Final warning/);
+  assert.equal((await (await hit(B, "/s?q=%3Cscript%3E", phone)).json()).locked, true, "the second attack on beta locks it out");
+  const stranger = { "user-agent": "Mozilla/5.0 (Linux; Android 14; TECNO)", "x-real-ip": "105.30.30.30" };
+  assert.match((await (await hit(B, "/s?q=1%20UNION%20SELECT%20a%20FROM%20b", stranger)).json()).error, /Warning 1 of 2/, "a stranger on the same address gets every warning");
+});

@@ -31,7 +31,7 @@
 // Anything with fetch-style Request/Response (Bun, Deno, Hono, Cloudflare):
 //   return guard.handle(request, () => yourHandler(request));
 
-const VERSION = "1.0.0";
+const VERSION = "1.1.0";
 const STRIKES = 3;
 const WINDOW_MS = 24 * 60 * 60_000;
 const SIG_MS = 24 * 60 * 60_000;
@@ -73,6 +73,14 @@ const BODY_ATTACKS = [
   [/\$\(\s*(cat|id|whoami|wget|curl|sh|bash|nc)\b[^)]*\)|`\s*(cat|id|whoami|wget|curl)\s[^`]*`/i, "Command injection (subshell)"],
 ];
 
+// Attack tools that name themselves: locked out on the first request.
+const TOOLS = /\b(sqlmap|nikto|nuclei|acunetix|nessus|openvas|w3af|wpscan|dirbuster|gobuster|ffuf|feroxbuster|masscan|zgrab|havij|netsparker|arachni|skipfish|jaeles|commix|xsstrike|dalfox|wfuzz|dirsearch|nmap scripting engine|zmeu|morfeus|joomscan|droopescan|whatweb|interactsh|zaproxy|owasp zap|fuzz faster u fool|hydra|medusa|qualys|openwebscan|struts-pwn|log4shell-scan)\b/i;
+// Addresses only scanners ask for. When your app answers "not found" to one, it counts as an attack.
+const PROBES = /^\/(wp-admin|wp-login\.php|wp-content\/plugins|wp-includes|xmlrpc\.php|phpmyadmin|pma|myadmin|mysqladmin|adminer(\.php)?|cgi-bin\/|vendor\/phpunit|actuator|hnap1|boaform|solr\/|manager\/html|jmx-console|shell\.php|cmd\.php|c99\.php|r57\.php|webshell|eval-stdin\.php|config\.php|configuration\.php|server-status|server-info|owa\/|autodiscover|ecp\/|telescope|_ignition|debug\/default|console\/|elmah\.axd|trace\.axd|phpinfo\.php|info\.php|test\.php|install\.php|setup\.php|admin\.php|administrator\/|backup|db\.|dump|old\/|bak\/)/i;
+// The hidden field the paste guard adds to every form: people never fill it in, bots do.
+const TRAP = /(^|\n)lucent_hp\n[^\n]*\S/;
+const NOT_FOUND_MAX = 30;
+
 function decode(s) {
   let out = String(s);
   for (let i = 0; i < 2; i++) { try { const n = decodeURIComponent(out.replace(/\+/g, " ")); if (n === out) break; out = n; } catch { break; } }
@@ -112,6 +120,8 @@ function bodyText(raw, type) {
 }
 /** What is wrong with a request, or null. */
 export function inspect({ path = "/", query = "", userAgent = "", referer = "", cookie = "", body = "", contentType = "" }) {
+  const tool = TOOLS.exec(String(userAgent));
+  if (tool) return { kind: "attack", rule: `Attack tool (${tool[1].toLowerCase()})`, status: 403, instant: true };
   const p = decode(path);
   const secret = secretFile(p);
   if (secret) return { kind: "secret-file", rule: secret, status: 404 };
@@ -123,6 +133,7 @@ export function inspect({ path = "/", query = "", userAgent = "", referer = "", 
   }
   if (body) {
     const t = bodyText(body, contentType);
+    if (TRAP.test(t)) return { kind: "attack", rule: "Trap: a hidden form field was filled in (a bot)", status: 403, instant: true };
     for (const [re, rule] of BODY_ATTACKS) if (re.test(t)) return { kind: "attack", rule: `${rule}, in the form or body`, status: 403 };
   }
   return null;
@@ -189,7 +200,10 @@ export class LucentGuard {
     if (bearer) ids.push(`ses:${await this.fingerprint(`bearer|${bearer[1]}`)}`);
     const v6 = String(ip || "").includes(":") ? String(ip).split(":").slice(0, 4).join(":") : String(ip || "");
     ids.push(`sig:${await this.fingerprint(`sig|${v6}|${h("user-agent")}|${h("accept-language")}|${h("sec-ch-ua")}|${h("sec-ch-ua-platform")}|${h("sec-ch-ua-mobile")}`)}`);
-    return { ids: ids.slice(0, 8), dev };
+    // The shared watchlist: the same phone on the same network, fingerprinted the same way for
+    // every app using Lucent Shield, so someone locked out of one starts at the final warning on the others.
+    const watch = hex(await crypto.subtle.digest("SHA-256", enc.encode(`lucent-watch|${v6}|${h("user-agent")}|${h("accept-language")}`))).slice(0, 32);
+    return { ids: ids.slice(0, 8), dev, watch };
   }
 
   async sync(force = false) {
@@ -210,11 +224,11 @@ export class LucentGuard {
   banned(ids) { const now = Date.now(); return ids.some((id) => (this.bans.get(id) ?? 0) > now); }
 
   /** Counts an attack: at Lucent Shield (shared by every copy of the app), or here if it cannot be reached. */
-  async strike(ids, found, { path, method, ip }) {
+  async strike(ids, found, { path, method, ip, watch }) {
     if (this.online) {
       try {
         const r = await fetch(`${this.url}/api/v1/guard/strike`, { method: "POST", headers: { authorization: `Bearer ${this.key}`, "content-type": "application/json" },
-          body: JSON.stringify({ ids, kind: found.kind, rule: found.rule, path: String(path).slice(0, 200), method, ip: String(ip || "").slice(0, 64), sdk: `node-guard/${VERSION}` }), signal: AbortSignal.timeout(2500) });
+          body: JSON.stringify({ ids, watch, instant: !!found.instant, kind: found.kind, rule: found.rule, path: String(path).slice(0, 200), method, ip: String(ip || "").slice(0, 64), sdk: `node-guard/${VERSION}` }), signal: AbortSignal.timeout(2500) });
         if (r.ok) { const d = await r.json(); if (d.locked) this.lockLocal(ids); return { strike: d.strike, of: d.of, locked: !!d.locked }; }
       } catch { /* fall through to local counting */ }
     }
@@ -222,7 +236,7 @@ export class LucentGuard {
     let n = 0;
     for (const id of ids) { const l = (this.strikes.get(id) || []).filter((t) => now - t < WINDOW_MS); l.push(now); this.strikes.set(id, l); n = Math.max(n, l.length); }
     if (this.strikes.size > 50_000) this.strikes.clear();
-    if (n >= STRIKES) { this.lockLocal(ids); return { strike: STRIKES, of: STRIKES, locked: true }; }
+    if (n >= STRIKES || found.instant) { this.lockLocal(ids); return { strike: STRIKES, of: STRIKES, locked: true }; }
     return { strike: n, of: STRIKES, locked: false };
   }
   lockLocal(ids) {
@@ -238,10 +252,27 @@ export class LucentGuard {
     if (this.mode === "block" && this.banned(who.ids)) return { who, refuse: { status: 403, verdict: { kind: "attack", locked: true } } };
     const found = inspect({ path, query, userAgent: h("user-agent"), referer: h("referer"), cookie, body, contentType });
     if (!found) return { who, refuse: null };
-    const s = await this.strike(who.ids, found, { path, method, ip });
+    const s = await this.strike(who.ids, found, { path, method, ip, watch: who.watch });
     if (s.locked && this.onLock) { try { await this.onLock(req); } catch (e) { console.error("lucent-guard: onLock:", e?.message || e); } }
     if (this.mode === "watch") return { who, refuse: null };
     return { who, refuse: { status: found.status, verdict: { ...found, ...s } } };
+  }
+
+  /** After your app answered: a scanner's address it does not have, or a flood of "not found", counts as an attack. */
+  async afterResponse({ status, path, method, ip, who, req }) {
+    if (status !== 404 || this.mode !== "block") return;
+    let found = null;
+    if (PROBES.test(decode(path))) found = { kind: "attack", rule: `Scanning for weak spots (${String(path).slice(0, 120)})`, status: 404 };
+    else {
+      const key = who.ids[who.ids.length - 1], now = Date.now();
+      this.nf = this.nf || new Map();
+      const n = this.nf.get(key);
+      if (!n || now - n.start >= 60_000) { this.nf.set(key, { start: now, count: 1, struck: false }); if (this.nf.size > 50_000) this.nf.clear(); return; }
+      if (++n.count > NOT_FOUND_MAX && !n.struck) { n.struck = true; found = { kind: "attack", rule: `Scanning: more than ${NOT_FOUND_MAX} missing pages in a minute`, status: 404 }; }
+    }
+    if (!found) return;
+    const s = await this.strike(who.ids, found, { path, method, ip, watch: who.watch });
+    if (s.locked && this.onLock) { try { await this.onLock(req); } catch (e) { console.error("lucent-guard: onLock:", e?.message || e); } }
   }
 
   markCookie(secure) { return `${COOKIE}=${hex(crypto.getRandomValues(new Uint8Array(16)))}; Path=/; HttpOnly; SameSite=Lax; Max-Age=31536000${secure ? "; Secure" : ""}`; }
@@ -259,7 +290,10 @@ export class LucentGuard {
         cookie: h("cookie"), authorization: h("authorization"), body: body.slice(0, BODY_MAX), contentType: h("content-type"), req })
         .then(({ who, refuse }) => {
           if (!who.dev) res.setHeader?.("Set-Cookie", [...[].concat(res.getHeader?.("Set-Cookie") || []), this.markCookie(secure)]);
-          if (!refuse) return next();
+          if (!refuse) {
+            res.on?.("finish", () => { this.afterResponse({ status: res.statusCode, path: q < 0 ? u : u.slice(0, q), method: req.method, ip: req.ip || req.socket?.remoteAddress || "", who, req }).catch(() => {}); });
+            return next();
+          }
           const json = /json/i.test(h("accept")) || /json/i.test(h("content-type")) || (req.method !== "GET" && !/text\/html/i.test(h("accept")));
           res.statusCode = refuse.status;
           res.setHeader("Content-Type", json ? "application/json; charset=utf-8" : "text/html; charset=utf-8");
@@ -287,7 +321,10 @@ export class LucentGuard {
       const v = refuse.verdict;
       res = new Response(json ? JSON.stringify({ error: message(v), blockedBy: "Lucent Shield", ...(v.strike && !v.locked ? { warning: v.strike, of: v.of } : {}), ...(v.locked ? { locked: true } : {}) }) : page(v),
         { status: refuse.status, headers: { "content-type": json ? "application/json; charset=utf-8" : "text/html; charset=utf-8", "cache-control": "no-store" } });
-    } else res = await next();
+    } else {
+      res = await next();
+      if (res?.status === 404) await this.afterResponse({ status: 404, path: url.pathname, method, ip, who, req: request }).catch(() => {});
+    }
     if (!who.dev) { try { res.headers.append("Set-Cookie", this.markCookie(url.protocol === "https:")); } catch { /* immutable response: no mark this time */ } }
     return res;
   }

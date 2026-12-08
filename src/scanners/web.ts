@@ -11,6 +11,7 @@
 // It never fuzzes, brute-forces, logs in, submits forms, or sends anything
 // that could change or damage the target.
 
+import { signMessage } from "../server/signing.ts";
 import { lookup, resolveTxt } from "node:dns/promises";
 import { connect as tlsConnect } from "node:tls";
 import { createHash, randomBytes } from "node:crypto";
@@ -57,9 +58,28 @@ export async function isBlockedHost(host: string): Promise<boolean> {
 
 // ---------------------------------------------------------------- requests
 
+/**
+ * A signed pass for the site being checked (valid 10 minutes, for that host only). Bash Cloud's
+ * shield still blocks any request that trips a rule, but does not count the scanner's checks
+ * (for .env, admin pages and so on) toward a lock-out, so Lucent Shield never locks itself out
+ * of the apps it protects. Made once per host and reused while it is fresh.
+ */
+const passes = new Map<string, { token: string; until: number }>();
+function scanPass(url: string): string {
+  let host = "";
+  try { host = new URL(url).hostname.toLowerCase(); } catch { return ""; }
+  const now = Math.floor(Date.now() / 1000);
+  const p = passes.get(host);
+  if (p && p.until > now + 60) return p.token;
+  const token = signMessage({ iss: "lucent-shield", aud: "bashcloud", typ: "scan", host, iat: now, exp: now + 600 });
+  passes.set(host, { token, until: now + 600 });
+  if (passes.size > 5000) passes.clear();
+  return token;
+}
+
 async function get(url: string, headers: Record<string, string> = {}): Promise<Response | null> {
   try {
-    return await fetch(url, { method: "GET", redirect: "manual", signal: AbortSignal.timeout(TIMEOUT_MS), headers: { "user-agent": UA, accept: "*/*", ...headers } });
+    return await fetch(url, { method: "GET", redirect: "manual", signal: AbortSignal.timeout(TIMEOUT_MS), headers: { "user-agent": UA, accept: "*/*", "x-lucent-scan": scanPass(url), ...headers } });
   } catch {
     return null;
   }

@@ -559,7 +559,7 @@ export const store = {
       ?? parse<any>(db.prepare("SELECT doc FROM authorizations WHERE asset_id = ? ORDER BY id DESC LIMIT 1").get(assetId) as any);
   },
   /** Sign-in history for the admin view. Never stores passwords. */
-  logLogin(entry: { ip: string; email: string; event: "login" | "signup" | "code" | "recovery" | "2fa-on" | "2fa-off" | "deleted" | "sso" | "2fa-reset-by-admin" | "deleted-by-admin"; ok: boolean }): void {
+  logLogin(entry: { ip: string; email: string; event: "login" | "signup" | "code" | "recovery" | "2fa-on" | "2fa-off" | "deleted" | "sso" | "2fa-reset-by-admin" | "deleted-by-admin" | "locked-by-shield"; ok: boolean }): void {
     const at = now();
     db.prepare("INSERT INTO logins (at, doc) VALUES (?, ?)").run(at, JSON.stringify({ ...entry, at }));
   },

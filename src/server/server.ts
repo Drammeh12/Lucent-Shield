@@ -14,6 +14,7 @@ import { store } from "./store.ts";
 import { record, list as ledgerList } from "./ledger.ts";
 import { ADMIN_EMAIL, isAdminUser } from "./access.ts";
 import { startMonitor } from "./monitor.ts";
+import { lockoutRoute, LOCKOUT_PATH } from "./lockout.ts";
 import { startExternalTrial } from "./plans.ts";
 import { syncScan } from "./findings.ts";
 import { findingRoutes } from "./routes/findings.ts";
@@ -158,6 +159,7 @@ const server = createServer(async (req, res) => {
     if (path === "/.well-known/openid-configuration") { const d = discovery(); return d ? json(res, 200, d, { "Cache-Control": "public, max-age=3600", "Access-Control-Allow-Origin": "*" }) : json(res, 404, { error: "Not an issuer: no public HTTPS address." }); }
     if (path === "/.well-known/jwks.json") return discovery() ? json(res, 200, jwks(), { "Cache-Control": "public, max-age=3600", "Access-Control-Allow-Origin": "*" }) : json(res, 404, { error: "Not an issuer." });
     if (path === "/.well-known/lucent-signing-key") return json(res, 200, signingKeyBody(), { "Cache-Control": "public, max-age=3600" });
+    if (path === LOCKOUT_PATH) return lockoutRoute(req, res);
     if (path.startsWith("/api/")) return await api(req, res, url);
     if (path === "/agent/lucent-agent.mjs" || path === "/agent/kubernetes.yaml") { await agentPublicRoutes(req, res, path, req.method ?? "GET"); return; }
     if (path.startsWith("/sdk/")) { if (!(await sdkPublicRoutes(req, res, path, req.method ?? "GET"))) json(res, 404, { error: "not found" }); return; }

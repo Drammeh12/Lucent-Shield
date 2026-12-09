@@ -11,9 +11,9 @@
     "scan": "tsx src/cli.ts",
     "web": "tsx src/server/server.ts",
     "start": "tsx src/server/server.ts",
-    "test": "tsx --test test/*.test.ts",
+    "test": "node --experimental-transform-types --no-warnings --test --test-concurrency=1 test/*.test.ts",
     "typecheck": "tsc -p .",
-    "bench": "tsx test/bench.ts"
+    "bench": "node --experimental-transform-types --no-warnings test/bench.ts"
   },
   "engines": {
     "node": ">=22.13"

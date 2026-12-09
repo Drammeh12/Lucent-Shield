@@ -26,7 +26,7 @@ export const PQ_AVAILABLE: boolean = (() => {
   try {
     const k = createPrivateKey({ key: Buffer.concat([MLDSA65_PKCS8, Buffer.alloc(32, 1)]), format: "der", type: "pkcs8" });
     const sig = sign(null, Buffer.from("check"), k);
-    return k.asymmetricKeyType === "ml-dsa-65" && verify(null, Buffer.from("check"), createPublicKey(k), sig);
+    return (k.asymmetricKeyType as string) === "ml-dsa-65" && verify(null, Buffer.from("check"), createPublicKey(k), sig);
   } catch { return false; }
 })();
 

@@ -12,6 +12,7 @@ jobs:
   test:
     runs-on: ubuntu-latest
     strategy:
+      fail-fast: false
       matrix:
         # 24: post-quantum signatures and Argon2id on; 22: the classic fallback still works.
         node: [24, 22]

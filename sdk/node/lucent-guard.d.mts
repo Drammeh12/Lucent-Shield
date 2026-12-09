@@ -12,6 +12,8 @@ export interface GuardOptions {
   /** "block" stops attacks; "watch" only records them. */
   mode?: "block" | "watch";
   syncSeconds?: number;
+  /** Paths whose body may hold code on purpose (an AI tutor, a code editor): prefixes or regular expressions. */
+  codeAllowed?: (string | RegExp)[];
   enabled?: boolean;
 }
 

@@ -31,7 +31,7 @@
 // Anything with fetch-style Request/Response (Bun, Deno, Hono, Cloudflare):
 //   return guard.handle(request, () => yourHandler(request));
 
-const VERSION = "2.0.0";
+const VERSION = "2.1.0";
 const STRIKES = 3;
 const WINDOW_MS = 24 * 60 * 60_000;
 const SIG_MS = 24 * 60 * 60_000;
@@ -259,8 +259,12 @@ export class LucentGuard {
    *   switch their account off (find the user from their session as you normally do).
    * mode: "block" (default) or "watch" (records and reports, blocks nothing).
    * syncSeconds: how often the lock-out list is refreshed from Lucent Shield (default 20).
+   * codeAllowed: paths whose request body may hold code on purpose (an AI tutor, a code
+   *   editor), as path prefixes or regular expressions. Their body is not checked; the
+   *   address, cookies and everything else still are. Example: ["/api/secvora"].
    */
-  constructor({ url, key, onLock, mode = "block", syncSeconds = 20, enabled = true } = {}) {
+  constructor({ url, key, onLock, mode = "block", syncSeconds = 20, enabled = true, codeAllowed = [] } = {}) {
+    this.codeAllowed = (Array.isArray(codeAllowed) ? codeAllowed : [codeAllowed]).filter(Boolean);
     this.url = String(url || "").replace(/\/+$/, "");
     this.key = String(key || "");
     this.onLock = typeof onLock === "function" ? onLock : null;
@@ -342,7 +346,8 @@ export class LucentGuard {
     const who = await this.identities({ ip, cookie, authorization, h });
     if (this.mode === "block" && this.banned(who.ids)) return { who, refuse: { status: 403, verdict: { kind: "attack", locked: true } } };
     let found = /^\s*multipart\//i.test(contentType) ? (uploadText ? uploadProblem(uploadText) : null) : null;
-    if (!found) found = inspect({ path, query, userAgent: h("user-agent"), referer: h("referer"), cookie, body: /^\s*multipart\//i.test(contentType) ? "" : body, contentType });
+    const codeOk = this.codeAllowed.some((p) => (p instanceof RegExp ? p.test(path) : path === p || path.startsWith(`${String(p).replace(/\/+$/, "")}/`)));
+    if (!found) found = inspect({ path, query, userAgent: h("user-agent"), referer: h("referer"), cookie, body: /^\s*multipart\//i.test(contentType) || codeOk ? "" : body, contentType });
     // A stolen list of emails and passwords: one visitor trying many different accounts.
     if (!found && method === "POST" && LOGIN.test(path) && body) {
       const acct = accountOf(body);

@@ -958,3 +958,9 @@ pre.cmd { background: #04070d; border: 1px solid var(--line); border-radius: 8px
 .pkquick { border: 1px solid rgba(120, 160, 255, .35); border-radius: 12px; padding: 14px; margin: 12px 0; display: grid; gap: 10px; }
 
 svg.pk-icon { width: 20px; height: 20px; flex: none; }
+
+/* Guard attack log */
+.tblwrap { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+.attacklog td, .attacklog th { white-space: nowrap; }
+.attacklog .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; }
+.attacklog tr.lockedrow td { color: #ff8a8a; }

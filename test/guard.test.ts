@@ -166,3 +166,13 @@ test("uploads to a site hosted elsewhere: a web shell hidden in a photo locks th
   const ok = await g.handle(new Request("http://shop/upload", { method: "POST", headers: { "content-type": "multipart/form-data; boundary=zz", "user-agent": "Mozilla/5.0 (iPhone)", "x-real-ip": "41.71.71.71" }, body: body.replace(/<\?php[^?]*\?>/, "photo-bytes") }), () => new Response("ok"));
   assert.equal(ok.status, 200, "an ordinary photo goes through");
 });
+
+test("guard: codeAllowed lets an AI tutor's chat hold SQL, but the address is still checked", async () => {
+  const g = new LucentGuard({ codeAllowed: ["/api/secvora"] });
+  const h = (n: string) => (n === "user-agent" ? "Mozilla/5.0 test" : "");
+  const ask = (path: string, body: string, query = "") => g.decide({ method: "POST", path, query, ip: "10.0.0.9", h, cookie: "", authorization: "", body, contentType: "application/json" });
+  const q = JSON.stringify({ message: "Explain this: SELECT * FROM users WHERE id = 1 OR 1=1 --" });
+  assert.equal((await ask("/api/secvora/chat", q)).refuse, null, "a student's question about SQL is fine in the tutor");
+  assert.ok((await ask("/api/posts", q)).refuse, "the same text is blocked elsewhere");
+  assert.ok((await ask("/api/secvora/chat", "{}", "id=1%20UNION%20SELECT%20password%20FROM%20users")).refuse, "the address is still checked");
+});

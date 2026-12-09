@@ -16,7 +16,8 @@
  * Message format: "bc1.<base64url JSON payload>.<base64url signature>", the
  * signature covering "bc1.<base64url JSON payload>".
  */
-import { createPublicKey, verify as verifySig, type KeyObject } from "node:crypto";
+import { createPublicKey } from "node:crypto";
+import { checkSigned, parsePublished, type PublicKeys } from "./hybrid.ts";
 import { store, type Asset, type Org, type User } from "./store.ts";
 import { record } from "./ledger.ts";
 import { signal } from "./detective.ts";
@@ -41,20 +42,23 @@ export interface BcPayload {
 
 const BASE = () => (process.env.LUCENT_BASHCLOUD_URL ?? "").trim().replace(/\/+$/, "");
 const status = { keySource: "none" as "env" | "fetched" | "none", keyFetchedAt: null as string | null, lastError: null as string | null, lastEventAt: null as string | null, lastSsoAt: null as string | null };
-let cached: { key: KeyObject; at: number } | null = null;
+let cached: { keys: PublicKeys; at: number } | null = null;
 
-function parseKey(text: string): KeyObject {
-  const t = text.trim();
-  return t.includes("BEGIN") ? createPublicKey(t) : createPublicKey({ key: Buffer.from(t, "base64"), format: "der", type: "spki" });
+/** Keys pinned in the environment: LUCENT_BASHCLOUD_PUBLIC_KEY (Ed25519, base64 SPKI or PEM) and optionally LUCENT_BASHCLOUD_PQ_PUBLIC_KEY (ML-DSA-65). */
+function envKeys(): PublicKeys | null {
+  const t = (process.env.LUCENT_BASHCLOUD_PUBLIC_KEY ?? "").trim();
+  if (!t) return null;
+  const ed = t.includes("BEGIN") ? (createPublicKey(t).export({ format: "der", type: "spki" }) as Buffer).toString("base64") : t;
+  const pq = (process.env.LUCENT_BASHCLOUD_PQ_PUBLIC_KEY ?? "").trim();
+  return parsePublished({ alg: "Ed25519", key: ed, pq: pq ? { alg: "ML-DSA-65", key: pq } : null });
 }
 
-/** Bash Cloud's public key: from the environment, else fetched over HTTPS and cached for an hour. */
-async function publicKey(force = false): Promise<KeyObject | null> {
-  const env = (process.env.LUCENT_BASHCLOUD_PUBLIC_KEY ?? "").trim();
-  if (env) {
-    try { status.keySource = "env"; return parseKey(env); } catch { status.lastError = "LUCENT_BASHCLOUD_PUBLIC_KEY is not a valid Ed25519 public key."; return null; }
+/** Bash Cloud's public keys (Ed25519, and ML-DSA-65 when it publishes one): from the environment, else fetched over HTTPS and cached for an hour. */
+async function publicKey(force = false): Promise<PublicKeys | null> {
+  if ((process.env.LUCENT_BASHCLOUD_PUBLIC_KEY ?? "").trim()) {
+    try { status.keySource = "env"; return envKeys(); } catch { status.lastError = "LUCENT_BASHCLOUD_PUBLIC_KEY is not a valid Ed25519 public key."; return null; }
   }
-  if (!force && cached && Date.now() - cached.at < 3_600_000) return cached.key;
+  if (!force && cached && Date.now() - cached.at < 3_600_000) return cached.keys;
   const base = BASE();
   if (!base) { status.keySource = "none"; status.lastError = "LUCENT_BASHCLOUD_URL is not set."; return null; }
   const u = new URL(base);
@@ -63,15 +67,13 @@ async function publicKey(force = false): Promise<KeyObject | null> {
   try {
     const r = await fetch(`${base}/.well-known/bashcloud-signing-key`, { signal: AbortSignal.timeout(5000) });
     if (!r.ok) throw new Error(`Bash Cloud answered ${r.status}`);
-    const d = (await r.json()) as { alg?: string; key?: string };
-    if (d.alg !== "Ed25519" || !d.key) throw new Error("Bash Cloud sent no Ed25519 key");
-    const key = parseKey(d.key);
-    cached = { key, at: Date.now() };
+    const keys = parsePublished((await r.json()) as any);
+    cached = { keys, at: Date.now() };
     status.keySource = "fetched"; status.keyFetchedAt = new Date().toISOString(); status.lastError = null;
-    return key;
+    return keys;
   } catch (err) {
     status.lastError = `Could not get Bash Cloud's signing key: ${err instanceof Error ? err.message : err}`;
-    return cached?.key ?? null;
+    return cached?.keys ?? null;
   }
 }
 
@@ -79,18 +81,16 @@ export class TokenError extends Error {}
 
 /** Checks a signed Bash Cloud message and returns its contents. Throws TokenError with a plain reason. */
 export async function verifyToken(token: string, typ: "sso" | "event", now = Date.now()): Promise<BcPayload> {
-  const parts = String(token).trim().split(".");
-  if (parts.length !== 3 || parts[0] !== "bc1" || parts[1].length > 8000) throw new TokenError("This is not a Bash Cloud message.");
-  let payload: BcPayload;
-  try { payload = JSON.parse(Buffer.from(parts[1], "base64url").toString("utf8")); } catch { throw new TokenError("The Bash Cloud message is damaged."); }
-  const sig = Buffer.from(parts[2], "base64url");
-  const signed = Buffer.from(`${parts[0]}.${parts[1]}`);
-  let key = await publicKey();
-  if (!key) throw new TokenError("Lucent Shield is not connected to Bash Cloud yet.");
-  let ok = verifySig(null, signed, key, sig);
+  const tag = String(token).trim().split(".")[0];
+  if (tag !== "bc1" && tag !== "bc2") throw new TokenError("This is not a Bash Cloud message.");
+  let keys = await publicKey();
+  if (!keys) throw new TokenError("Lucent Shield is not connected to Bash Cloud yet.");
+  let c = checkSigned(token, "bc1", "bc2", keys, 8000);
   // Bash Cloud may have a new key: fetch once more before refusing.
-  if (!ok && status.keySource === "fetched") { key = await publicKey(true); ok = !!key && verifySig(null, signed, key, sig); }
-  if (!ok) throw new TokenError("The Bash Cloud signature is not valid.");
+  if (!c.ok && c.reason !== "format" && status.keySource === "fetched") { keys = await publicKey(true); c = checkSigned(token, "bc1", "bc2", keys, 8000); }
+  if (!c.ok) throw new TokenError(c.reason === "format" ? "This is not a Bash Cloud message." : c.reason === "downgrade" ? "Refused: Bash Cloud signs with post-quantum keys, and this message was not." : "The Bash Cloud signature is not valid.");
+  let payload: BcPayload;
+  try { payload = JSON.parse(Buffer.from(c.body, "base64url").toString("utf8")); } catch { throw new TokenError("The Bash Cloud message is damaged."); }
   const secs = Math.floor(now / 1000);
   const maxLife = typ === "sso" ? 300 : 600;
   if (payload.iss !== "bashcloud" || payload.aud !== "lucent-shield") throw new TokenError("This message was not meant for Lucent Shield.");
@@ -113,8 +113,8 @@ function cleanApp(a: any): PendingApp {
 /** The connection state, shown honestly in the app: never "connected" unless it is. */
 export async function connectionStatus() {
   const configured = !!BASE() || !!(process.env.LUCENT_BASHCLOUD_PUBLIC_KEY ?? "").trim();
-  const key = configured ? await publicKey() : null;
-  return { configured, connected: !!key, url: BASE() || null, ...status, recentEvents: store.recentEvents("bashcloud", 20) };
+  const keys = configured ? await publicKey() : null;
+  return { configured, connected: !!keys, postQuantum: !!keys?.mldsa65, url: BASE() || null, ...status, recentEvents: store.recentEvents("bashcloud", 20) };
 }
 export const noteSso = () => { status.lastSsoAt = new Date().toISOString(); };
 export const noteEvent = () => { status.lastEventAt = new Date().toISOString(); };

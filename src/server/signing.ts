@@ -7,12 +7,11 @@
  * The 32-byte seed comes from LUCENT_SIGNING_KEY (base64 or hex), else a file
  * created once in the data directory (readable by the server only).
  */
-import { createPrivateKey, createPublicKey, sign, randomBytes, type KeyObject } from "node:crypto";
+import { randomBytes, hkdfSync } from "node:crypto";
 import { existsSync, readFileSync, writeFileSync, chmodSync } from "node:fs";
 import { join } from "node:path";
 import { DATA_DIR } from "./db.ts";
-
-const PKCS8_PREFIX = Buffer.from("302e020100300506032b657004220420", "hex");
+import { HybridSigner, publishedDoc } from "./hybrid.ts";
 
 function seed(): Buffer {
   const env = (process.env.LUCENT_SIGNING_KEY ?? "").trim();
@@ -29,11 +28,20 @@ function seed(): Buffer {
   return Buffer.from(readFileSync(file, "utf8").trim(), "hex");
 }
 
-const key: KeyObject = createPrivateKey({ key: Buffer.concat([PKCS8_PREFIX, seed()]), format: "der", type: "pkcs8" });
-export const PUBLIC_KEY = (createPublicKey(key).export({ format: "der", type: "spki" }) as Buffer).toString("base64");
+// Ed25519 plus ML-DSA-65 (post-quantum, FIPS 204). The ML-DSA seed is derived from the same
+// secret, so there is still only one thing to keep safe.
+const s = seed();
+const signer = new HybridSigner(s, Buffer.from(hkdfSync("sha512", s, Buffer.alloc(0), "lucent-shield ml-dsa-65 signing key", 32)));
+export const PUBLIC_KEY = signer.publicKeys().ed25519;
+export const POST_QUANTUM = signer.pqActive;
 
-/** "ls1.<base64url JSON>.<base64url Ed25519 signature over "ls1.<base64url JSON>">". */
+/**
+ * "ls2.<base64url JSON>.<Ed25519>.<ML-DSA-65>" (both over "ls2.<base64url JSON>"), or
+ * "ls1.<base64url JSON>.<Ed25519>" on a runtime without ML-DSA (before Node.js 24).
+ */
 export function signMessage(payload: Record<string, unknown>): string {
-  const body = Buffer.from(JSON.stringify(payload)).toString("base64url");
-  return `ls1.${body}.${sign(null, Buffer.from(`ls1.${body}`), key).toString("base64url")}`;
+  return signer.sign("ls1", "ls2", payload);
 }
+
+/** The document published at /.well-known/lucent-signing-key. */
+export const keyDocument = (use: string) => publishedDoc(signer, use);

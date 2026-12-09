@@ -2,7 +2,7 @@
 import { store } from "../store.ts";
 import { json, readBody } from "../http.ts";
 import { ACTIONS, propose, approve, reject, undo, get, list, policyOf, setPolicy, globalOff, setGlobal, HealerError, type Action } from "../healer.ts";
-import { PUBLIC_KEY } from "../signing.ts";
+import { keyDocument } from "../signing.ts";
 import { audit, need, sees, assetScope, type Ctx } from "./ctx.ts";
 
 export async function healerRoutes(ctx: Ctx): Promise<boolean> {
@@ -74,4 +74,4 @@ export async function healerRoutes(ctx: Ctx): Promise<boolean> {
 }
 
 /** Lucent Shield's public signing key, for Bash Cloud to check repair requests. */
-export const signingKeyBody = () => ({ alg: "Ed25519", key: PUBLIC_KEY, use: "Repair requests from Lucent Shield to Bash Cloud." });
+export const signingKeyBody = () => keyDocument("Repair requests and scanner passes from Lucent Shield to Bash Cloud.");

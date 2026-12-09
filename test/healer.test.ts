@@ -45,7 +45,7 @@ before(async () => {
         // Like Bash Cloud: check Lucent Shield's signature with its published key.
         const k = await (await fetch(base + "/.well-known/lucent-signing-key")).json();
         const [v, b, s] = body.split(".");
-        const ok = v === "ls1" && verify(null, Buffer.from(`ls1.${b}`), createPublicKey({ key: Buffer.from(k.key, "base64"), format: "der", type: "spki" }), Buffer.from(s, "base64url"));
+        const ok = (v === "ls1" || v === "ls2") && verify(null, Buffer.from(`${v}.${b}`), createPublicKey({ key: Buffer.from(k.key, "base64"), format: "der", type: "spki" }), Buffer.from(s, "base64url"));
         if (!ok) { res.writeHead(401); return res.end('{"ok":false,"error":"bad signature"}'); }
         const a = JSON.parse(Buffer.from(b, "base64url").toString("utf8"));
         actions.push(a);

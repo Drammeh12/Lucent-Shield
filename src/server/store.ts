@@ -5,6 +5,7 @@
 // the organisation's id, so one organisation can never read another's.
 
 import { randomUUID, randomBytes, scryptSync, timingSafeEqual, createHash } from "node:crypto";
+import { ARGON2_AVAILABLE, argonHash, argonCheck, argonUpgradeDue } from "./argon.ts";
 import { countBySeverity, type Finding, type ScanResult } from "../types.ts";
 import { shieldFor, type AssetKind, type Shield } from "../engine.ts";
 import { db, tx, getMeta, setMeta, parse, parseAll } from "./db.ts";
@@ -22,6 +23,8 @@ export interface User {
    *  Empty for accounts that only sign in through Bash Cloud. */
   salt: string;
   hash: string;
+  /** Argon2id hash ("argon2id$v=19$..."), replacing salt/hash. */
+  pw?: string;
   createdAt: string;
   lastLoginAt: string | null;
   /** Scans this person has run. */
@@ -39,8 +42,8 @@ export interface User {
 }
 
 /** What is safe to send to a browser about a user. */
-export type PublicUser = Omit<User, "salt" | "hash" | "totp" | "totpPending"> & { twoStep: boolean; recoveryLeft: number };
-export const publicUser = ({ salt, hash, totp, totpPending, ...u }: User): PublicUser => ({ ...u, twoStep: !!totp, recoveryLeft: totp?.recovery.length ?? 0 });
+export type PublicUser = Omit<User, "salt" | "hash" | "pw" | "totp" | "totpPending"> & { twoStep: boolean; recoveryLeft: number };
+export const publicUser = ({ salt, hash, pw, totp, totpPending, ...u }: User): PublicUser => ({ ...u, twoStep: !!totp, recoveryLeft: totp?.recovery.length ?? 0 });
 
 export type Edition = "starter" | "professional" | "business" | "enterprise" | "sovereign" | "mssp";
 
@@ -185,7 +188,8 @@ export const store = {
   createUser(input: { email: string; name: string; password?: string }): { user: User; org: Org } {
     const email = input.email.trim().toLowerCase();
     const salt = input.password ? randomBytes(16).toString("hex") : "";
-    const user: User = { id: randomUUID(), email, name: input.name.trim().slice(0, 80), salt, hash: input.password ? hashPassword(input.password, salt) : "", createdAt: now(), lastLoginAt: null, scans: 0, ...(input.password ? {} : { passwordless: true }) };
+    const argon = !!input.password && ARGON2_AVAILABLE;
+    const user: User = { id: randomUUID(), email, name: input.name.trim().slice(0, 80), salt, hash: input.password && !argon ? hashPassword(input.password, salt) : "", ...(argon ? { pw: argonHash(input.password!) } : {}), createdAt: now(), lastLoginAt: null, scans: 0, ...(input.password ? {} : { passwordless: true }) };
     return tx(() => {
       try { db.prepare("INSERT INTO users (id, email, created_at, doc) VALUES (?, ?, ?, ?)").run(user.id, email, user.createdAt, JSON.stringify(user)); }
       catch { throw new Error("exists"); }
@@ -196,10 +200,14 @@ export const store = {
   /** The account for this email and password, or undefined. Same work either way. */
   checkPassword(email: string, password: string): User | undefined {
     const u = this.userByEmail(email);
+    // Argon2id (current), else the older scrypt hash, which is upgraded to Argon2id on a correct sign-in.
+    if (u?.pw) return argonCheck(password, u.pw) ? u : undefined;
     const usable = !!u && !!u.hash;
     const got = Buffer.from(hashPassword(password, usable ? u!.salt : DUMMY_SALT), "hex");
     const want = Buffer.from(usable ? u!.hash : "00".repeat(64), "hex");
-    return usable && got.length === want.length && timingSafeEqual(got, want) ? u : undefined;
+    const ok = usable && got.length === want.length && timingSafeEqual(got, want);
+    if (ok && argonUpgradeDue(`scrypt$${u!.hash}`)) this.updateUser(u!.id, (x) => { x.pw = argonHash(password); x.hash = ""; });
+    return ok ? this.user(u!.id) ?? u : undefined;
   },
   /** Applies a change to one account and saves it. */
   updateUser(id: string, change: (u: User) => void): User | undefined {

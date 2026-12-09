@@ -1,5 +1,6 @@
 # Lucent Shield — web dashboard, for Bash Cloud (or any Docker host).
-FROM node:22-slim
+# Node.js 24: post-quantum signatures (ML-DSA, OpenSSL 3.5) and Argon2id passwords.
+FROM node:24-slim
 
 # git is needed for white-box scanning of GitHub/GitLab repository URLs.
 RUN apt-get update && apt-get install -y --no-install-recommends git ca-certificates \

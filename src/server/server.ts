@@ -160,6 +160,7 @@ const server = createServer(async (req, res) => {
     // Lucent Shield as an OpenID Connect issuer, for clouds that trust it instead of a stored secret.
     if (path === "/.well-known/openid-configuration") { const d = discovery(); return d ? json(res, 200, d, { "Cache-Control": "public, max-age=3600", "Access-Control-Allow-Origin": "*" }) : json(res, 404, { error: "Not an issuer: no public HTTPS address." }); }
     if (path === "/.well-known/jwks.json") return discovery() ? json(res, 200, jwks(), { "Cache-Control": "public, max-age=3600", "Access-Control-Allow-Origin": "*" }) : json(res, 404, { error: "Not an issuer." });
+    if (path === "/.well-known/security.txt") { res.writeHead(200, { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "public, max-age=86400", "X-Content-Type-Options": "nosniff" }); res.end(`Contact: mailto:Saleem@bashcloud.io\nExpires: 2027-12-31T23:00:00.000Z\nPreferred-Languages: en\nPolicy: Please report security problems in Lucent Shield privately to the address above. We reply within 72 hours and credit researchers who report in good faith.\n`); return; }
     if (path === "/.well-known/lucent-signing-key") return json(res, 200, signingKeyBody(), { "Cache-Control": "public, max-age=3600" });
     if (path === LOCKOUT_PATH) return lockoutRoute(req, res);
     if (path.startsWith("/api/")) return await api(req, res, url);

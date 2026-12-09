@@ -16,6 +16,13 @@ import { verifyToken, TokenError, noteSso } from "../bashcloud.ts";
 import { applyPending } from "./integrations.ts";
 import { VERSION } from "../../engine.ts";
 import { audit, type Ctx } from "./ctx.ts";
+import { db } from "../db.ts";
+import { Passkeys } from "../passkeys.ts";
+import { registrationOptions, loginOptions, verifyRegistration, verifyLogin, requestOrigin, PasskeyError } from "../webauthn.ts";
+
+/** Passkeys: log in with a fingerprint, face or device PIN. Only public keys are kept. */
+export const passkeys = new Passkeys(db);
+const passkeyLimit = limiter(60, 900_000);
 
 /** LUCENT_SIGNUPS=closed stops new accounts (the admin can still create theirs). */
 export const SIGNUPS_OPEN = (process.env.LUCENT_SIGNUPS ?? "open").trim().toLowerCase() !== "closed";
@@ -55,8 +62,10 @@ function sameSecret(input: string, secret: string): boolean {
 }
 
 export function me(u: User) {
-  return { ...publicUser(u), admin: isAdminUser(u), bashCloudLinked: store.identitiesOf(u.id).some((i) => i.provider === "bashcloud") };
+  return { ...publicUser(u), admin: isAdminUser(u), bashCloudLinked: store.identitiesOf(u.id).some((i) => i.provider === "bashcloud"), passkeys: passkeys.list(u.id) };
 }
+/** Two-step login is on: an authenticator app, or a passkey (two factors in one). */
+export const secured = (u: User) => !!u.totp || passkeys.count(u.id) > 0;
 
 /** Finishes a pending Bash Cloud link once the person has logged in with their password. */
 function completeLink(req: IncomingMessage, user: User, extra: Partial<Session>, headers: string[]): void {
@@ -141,12 +150,51 @@ export async function publicRoutes(req: IncomingMessage, res: ServerResponse, pa
     if (!user) { noteFail(ip); json(res, 401, { error: "Wrong email or password." }); return true; }
     loginFails.delete(ip);
     if (user.disabled) { json(res, 403, { error: switchedOff(user) }); return true; }
-    if (user.totp) { json(res, 200, { ok: true, needCode: true, ticket: newTicket(user.id) }); return true; }
+    const keys = passkeys.count(user.id);
+    if (user.totp || keys) { json(res, 200, { ok: true, needCode: true, ticket: newTicket(user.id), methods: { code: !!user.totp, passkey: keys > 0 } }); return true; }
     record({ action: "auth.login", orgId: store.personalOrg(user.id)?.id, actorId: user.id, actorEmail: user.email, detail: { method: "password" }, ip });
     const extra: Partial<Session> = { via: "password" };
     const headers: string[] = [];
     completeLink(req, user, extra, headers);
     startSession(res, user, { ok: true, user: me(user) }, extra, headers);
+    return true;
+  }
+
+  // Passkeys: alone (fingerprint, face or PIN), or as the second step after the password.
+  if (path === "/api/login/passkey/options" && method === "POST") {
+    const ip = clientIp(req);
+    if (!passkeyLimit(ip)) { json(res, 429, { error: "Too many attempts. Try again in a few minutes." }); return true; }
+    const body = await readBody(req);
+    const t = body.ticket ? ticket(String(body.ticket)) : null;
+    if (body.ticket && !t) { json(res, 401, { error: "That took too long. Log in again." }); return true; }
+    const { rpId } = requestOrigin(req);
+    json(res, 200, { ok: true, options: loginOptions({ rpId, subject: t?.userId ?? "", allow: t ? passkeys.ids(t.userId) : [] }) });
+    return true;
+  }
+  if (path === "/api/login/passkey" && method === "POST") {
+    const ip = clientIp(req);
+    const wait = lockedFor(ip);
+    if (wait > 0) { json(res, 429, { error: `Too many attempts. Try again in ${Math.ceil(wait / 60)} min.` }); return true; }
+    if (!passkeyLimit(ip)) { json(res, 429, { error: "Too many attempts. Try again in a few minutes." }); return true; }
+    const body = await readBody(req);
+    const { origin, rpId } = requestOrigin(req);
+    let r;
+    try { r = verifyLogin(body.credential, { rpId, origins: [origin], find: (id) => passkeys.find(id) }); }
+    catch (err) { noteFail(ip); json(res, 401, { error: err instanceof PasskeyError ? err.message : "The passkey did not work." }); return true; }
+    const owner = (r.passkey as any).userId as string;
+    if (r.subject && r.subject !== owner) { noteFail(ip); json(res, 401, { error: "This passkey belongs to a different account." }); return true; }
+    if (body.ticket) { const t = ticket(String(body.ticket)); if (!t || t.userId !== owner) { json(res, 401, { error: "That took too long. Log in again." }); return true; } dropTicket(String(body.ticket)); }
+    const u = store.user(owner);
+    if (!u) { json(res, 401, { error: "This passkey is not linked to an account here." }); return true; }
+    if (u.disabled) { json(res, 403, { error: switchedOff(u) }); return true; }
+    passkeys.used(r.passkey.id, r.signCount);
+    loginFails.delete(ip);
+    store.logLogin({ ip, email: u.email, event: "passkey", ok: true });
+    record({ action: "auth.login", orgId: store.personalOrg(u.id)?.id, actorId: u.id, actorEmail: u.email, detail: { method: body.ticket ? "password + passkey" : "passkey" }, ip });
+    const extra: Partial<Session> = { via: "password" };
+    const headers: string[] = [];
+    completeLink(req, u, extra, headers);
+    startSession(res, u, { ok: true, user: me(u) }, extra, headers);
     return true;
   }
 
@@ -239,6 +287,43 @@ export async function accountRoutes(ctx: Ctx): Promise<boolean> {
   if (path === "/api/logout" && method === "POST") {
     endSession(ctx.token);
     json(res, 200, { ok: true }, { "Set-Cookie": cookie("ls", "", 0) });
+    return true;
+  }
+
+  // Passkeys. Adding one needs the password (or the authenticator code), except for a brand-new
+  // account securing itself for the first time.
+  if (path === "/api/account/passkeys/options" && method === "POST") {
+    if (!twoStepLimit(user.id)) { json(res, 429, { error: "Too many attempts. Try again later." }); return true; }
+    const body = await readBody(req);
+    if (secured(user)) {
+      if (!user.passwordless && !store.checkPassword(user.email, String(body.password ?? "").slice(0, 200))) { json(res, 400, { error: "Your password is not right." }); return true; }
+      if (user.passwordless && user.totp) {
+        const step = verifyCode(user.totp.secret, String(body.code ?? ""), user.totp.lastStep);
+        if (step === null || !store.useTotpStep(user.id, step)) { json(res, 400, { error: "That code is not right." }); return true; }
+      }
+    }
+    const { rpId } = requestOrigin(req);
+    json(res, 200, { ok: true, options: registrationOptions({ rpId, rpName: "Lucent Shield", userHandle: passkeys.handle(user.id), userName: user.email, displayName: user.name || user.email, exclude: passkeys.ids(user.id).map((x) => x.id), subject: user.id }) });
+    return true;
+  }
+  if (path === "/api/account/passkeys" && method === "POST") {
+    const body = await readBody(req);
+    const { origin, rpId } = requestOrigin(req);
+    let p;
+    try { p = verifyRegistration(body.credential, { rpId, origins: [origin] }); }
+    catch (err) { json(res, 400, { error: err instanceof PasskeyError ? err.message : "The passkey did not work." }); return true; }
+    if (p.subject !== user.id) { json(res, 400, { error: "That passkey request was for a different account." }); return true; }
+    const name = String(body.name ?? "").trim().slice(0, 60) || "Passkey";
+    try { passkeys.add(user.id, p, name); } catch (err) { json(res, 400, { error: err instanceof Error && /20 passkeys/.test(err.message) ? err.message : "This passkey is already added." }); return true; }
+    audit(ctx, "account.passkey_added", name);
+    json(res, 200, { ok: true, user: me(store.user(user.id)!) });
+    return true;
+  }
+  const pkDel = path.match(/^\/api\/account\/passkeys\/([A-Za-z0-9_-]{8,1400})$/);
+  if (pkDel && method === "DELETE") {
+    if (!passkeys.remove(user.id, pkDel[1])) { json(res, 404, { error: "Not found." }); return true; }
+    audit(ctx, "account.passkey_removed", "");
+    json(res, 200, { ok: true, user: me(store.user(user.id)!) });
     return true;
   }
 

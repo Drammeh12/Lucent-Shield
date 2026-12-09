@@ -36,7 +36,7 @@ import { suggest } from "./healer.ts";
 import { json, clientIp, sameSite, HTTPS, CSP } from "./http.ts";
 import { sessionOf, activeOrg } from "./sessions.ts";
 import { VERSION } from "../engine.ts";
-import { publicRoutes, accountRoutes, REQUIRE_2FA, SIGNUPS_OPEN } from "./routes/auth.ts";
+import { publicRoutes, accountRoutes, REQUIRE_2FA, SIGNUPS_OPEN, secured } from "./routes/auth.ts";
 import { assetRoutes } from "./routes/assets.ts";
 import { orgRoutes } from "./routes/orgs.ts";
 import { ledgerRoutes } from "./routes/ledger.ts";
@@ -99,7 +99,7 @@ async function api(req: IncomingMessage, res: ServerResponse, url: URL): Promise
 
   if (await accountRoutes(ctx)) return;
   // Nothing else works until the account's authenticator app is set up.
-  if (REQUIRE_2FA && !s.user.totp) return json(res, 403, { error: "Set up your authenticator app first.", code: "2fa_required" });
+  if (REQUIRE_2FA && !secured(s.user)) return json(res, 403, { error: "Set up your authenticator app or a passkey first.", code: "2fa_required" });
 
   // The favicon of a site, fetched server-side so the page can show it under its strict CSP.
   if (path === "/api/favicon" && method === "GET") return favicon(res, url);

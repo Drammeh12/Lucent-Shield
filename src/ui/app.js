@@ -941,6 +941,17 @@
         ? `<button class="btn ghost-btn" id="tsOffStart" type="button">Move to a new phone</button>`
         : `<button class="btn" id="tsStart" type="button">Turn on two-step login</button>`}</div>
     </div>
+    <div class="set twostep" id="pkSet">
+      <div class="ts-head"><div><h3>Passkeys</h3>
+        <p>Log in with your fingerprint, face or device PIN instead of typing a password and code. A passkey only works on Lucent Shield's real address, so a fake login page cannot steal it, and it counts as two-step login.</p></div>
+        <span class="tag ${(ME?.passkeys || []).length ? "secure" : "at_risk"}">${(ME?.passkeys || []).length ? `${ME.passkeys.length} added` : "None yet"}</span></div>
+      ${(ME?.passkeys || []).map((x) => `<div class="kv"><span class="k">${esc(x.name)}</span><span>Added ${new Date(x.createdAt).toLocaleDateString()}${x.lastUsedAt ? `, last used ${new Date(x.lastUsedAt).toLocaleDateString()}` : ", not used yet"} <button class="ghost small" type="button" data-pk-del="${esc(x.id)}">Remove</button></span></div>`).join("")}
+      ${window.Passkey && window.Passkey.supported() ? `<form id="pkAdd" class="tsform wide">
+        <label class="lf">Name<input name="name" maxlength="60" placeholder="For example: My phone"></label>
+        ${(two || (ME?.passkeys || []).length) ? (ME?.passwordless ? (two ? `<label class="lf">Code from your authenticator app<input name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="7" required></label>` : "") : `<label class="lf">Your password<input type="password" name="password" autocomplete="current-password" required></label>`) : ""}
+        <button class="btn" type="submit">Add a passkey</button><div class="err" id="pkErr" role="alert"></div></form>`
+        : `<p class="hint">This browser cannot make passkeys. Open Lucent Shield on your phone or in an up-to-date browser to add one.</p>`}
+    </div>
     <div class="set danger">
       <div class="ts-head"><div><h3>Delete account</h3>
         <p>Permanently deletes your account, your assets, their scan results, alerts and activity. Records that you authorised each scan are kept, as the law requires. This cannot be undone.</p></div></div>
@@ -962,6 +973,23 @@
     const wc = document.getElementById("watchCo"); if (wc) wc.onclick = () => window.LucentTour && window.LucentTour.open({ company: true });
     const sp = document.getElementById("seePlans"); if (sp) sp.onclick = openPlans;
     const da = document.getElementById("delAcct"); if (da) da.onclick = deleteAccount;
+    // Passkeys
+    document.querySelectorAll("[data-pk-del]").forEach((b) => b.onclick = async () => {
+      if (!confirm("Remove this passkey? That device will no longer log you in.")) return;
+      try { const r = await api(`/api/account/passkeys/${encodeURIComponent(b.dataset.pkDel)}`, { method: "DELETE" }); ME = r.user; renderView(); } catch (ex) { alert(ex.message); }
+    });
+    const pkf = document.getElementById("pkAdd");
+    if (pkf) pkf.onsubmit = async (e) => {
+      e.preventDefault();
+      const er = document.getElementById("pkErr"); er.textContent = "";
+      const btn = pkf.querySelector("button[type=submit]"); btn.disabled = true;
+      try {
+        const o = await api("/api/account/passkeys/options", { method: "POST", body: { password: pkf.password?.value || "", code: pkf.code?.value || "" } });
+        const credential = await window.Passkey.create(o.options);
+        const r = await api("/api/account/passkeys", { method: "POST", body: { credential, name: pkf.name.value } });
+        ME = r.user; renderView();
+      } catch (ex) { er.textContent = ex.message; btn.disabled = false; }
+    };
     const body = document.getElementById("tsBody");
     const err = () => `<div class="err" id="tsErr" role="alert"></div>`;
     const fail = (ex) => { const e = document.getElementById("tsErr"); if (e) e.textContent = ex.message; };
@@ -1284,6 +1312,7 @@
         ${signup ? `<div class="hint">At least 10 characters.</div><label class="agree"><input type="checkbox" name="agree" required><span>I agree to the <a href="/terms" target="_blank">Terms</a> and will only scan what I own or am authorised to test.</span></label>` : ""}
         <button class="btn" type="submit">${signup ? "Create account" : "Log in"}</button><div class="err" id="loginErr" role="alert"></div>
       </form>
+      ${!signup && window.Passkey && window.Passkey.supported() ? `<div class="orline"><span>or</span></div><button class="btn ghost-btn pkbtn" type="button" id="pkLogin"><span aria-hidden="true">\u{1F511}</span> Log in with fingerprint or face</button><div class="err" id="pkLoginErr" role="alert"></div>` : ""}
       ${signup ? `<div class="switch">Already have an account? <button type="button" id="authSwitch">Log in</button></div>`
         : signupsOpen ? `<div class="switch">New to Lucent Shield? <button type="button" id="authSwitch">Create an account</button></div>` : ""}
       <div class="watchrow">${watchBtn("watchLogin", "Watch how Lucent Shield works")}</div>
@@ -1291,6 +1320,8 @@
       <div class="foot"><a href="/companies">For companies</a><a href="/about">About</a><a href="/terms">Terms</a><a href="/privacy">Privacy</a></div>
       <div class="cap">Created by Bash Lucent · © 2026</div>`);
     document.getElementById("watchLogin").onclick = watchGuide;
+    const pkl = document.getElementById("pkLogin");
+    if (pkl) pkl.onclick = () => passkeyLogin(pkl, document.getElementById("pkLoginErr"), null);
     const f = document.getElementById("authForm");
     (f.name || f.email).focus();
     const sw = document.getElementById("authSwitch");
@@ -1310,26 +1341,43 @@
       try {
         const r = await api(signup ? "/api/signup" : "/api/login", { method: "POST", body });
         if (signup) SHOW_TOUR = true; // a new account gets the guided video once
-        if (r.needCode) codeView(r.ticket, signupsOpen); else boot();
+        if (r.needCode) codeView(r.ticket, signupsOpen, r.methods); else boot();
       }
       catch (ex) { err.textContent = ex.message; btn.disabled = false; }
     };
   }
 
-  // Second step of logging in, for accounts with two-step login.
-  function codeView(ticket, signupsOpen) {
+  /** Logs in with a passkey: the device checks a fingerprint, face or PIN. With a ticket, as the second step. */
+  async function passkeyLogin(btn, errEl, ticket) {
+    errEl.textContent = ""; btn.disabled = true;
+    try {
+      const o = await api("/api/login/passkey/options", { method: "POST", body: ticket ? { ticket } : {} });
+      const credential = await window.Passkey.get(o.options);
+      await api("/api/login/passkey", { method: "POST", body: ticket ? { ticket, credential } : { credential } });
+      boot();
+    } catch (ex) { errEl.textContent = ex.message; btn.disabled = false; }
+  }
+
+  // Second step of logging in, for accounts with two-step login (an app code, or a passkey).
+  function codeView(ticket, signupsOpen, methods = { code: true, passkey: false }) {
+    const pk = methods.passkey && window.Passkey && window.Passkey.supported();
     root.innerHTML = authFrame(`
       <div class="pill"><span class="d"></span>Two-step login</div>
-      <h1>Enter your code</h1>
-      <p>Open your authenticator app and enter the 6-digit code for Lucent Shield.</p>
+      <h1>${pk && !methods.code ? "Confirm it is you" : "Enter your code"}</h1>
+      ${pk ? `<p>Use your passkey: your fingerprint, face or device PIN.</p><button class="btn pkbtn" type="button" id="pkStep"><span aria-hidden="true">\u{1F511}</span> Use fingerprint or face</button><div class="err" id="pkStepErr" role="alert"></div>${methods.code ? `<div class="orline"><span>or a code</span></div>` : ""}` : ""}
+      ${methods.code ? `<p>Open your authenticator app and enter the 6-digit code for Lucent Shield.</p>
       <form id="codeForm" novalidate>
         <label class="lf">Code<input name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="9" required></label>
         <button class="btn" type="submit">Log in</button><div class="err" id="loginErr" role="alert"></div>
       </form>
-      <div class="switch">Lost your phone? Enter one of your recovery codes instead.</div>
+      <div class="switch">Lost your phone? Enter one of your recovery codes instead.</div>` : ""}
       <div class="switch"><button type="button" id="codeBack">Back to log in</button></div>`);
-    const f = document.getElementById("codeForm"); f.code.focus();
     document.getElementById("codeBack").onclick = () => loginView(signupsOpen);
+    const ps = document.getElementById("pkStep");
+    if (ps) ps.onclick = () => passkeyLogin(ps, document.getElementById("pkStepErr"), ticket);
+    const f = document.getElementById("codeForm");
+    if (!f) return;
+    f.code.focus();
     f.onsubmit = async (e) => {
       e.preventDefault();
       const err = document.getElementById("loginErr"); err.textContent = "";
@@ -1383,6 +1431,8 @@
       <div class="pill"><span class="d"></span>Step 2 of 2 · Secure your account</div>
       <h1>Turn on your authenticator</h1>
       <p>Every Lucent Shield account is protected by a code from your phone, as well as your password. Nobody who steals your password can get in without it. It takes two minutes.</p>
+      ${window.Passkey && window.Passkey.supported() ? `<div class="pkquick"><b>Quicker: use a passkey.</b> Your phone or laptop checks your fingerprint, face or PIN instead of a code. <button class="btn pkbtn" type="button" id="onbPk"><span aria-hidden="true">\u{1F511}</span> Use fingerprint or face</button><div class="err" id="onbPkErr" role="alert"></div></div>
+      <p class="hint">Or set up an authenticator app:</p>` : ""}
       <ol class="onb">
         <li><b>Install Google Authenticator on your phone</b><span>It's free.</span>
           <div class="stores"><a class="store" href="${PLAY}" target="_blank" rel="noopener">Android: Google Play Store</a><a class="store" href="${APPSTORE}" target="_blank" rel="noopener">iPhone: App Store</a></div></li>
@@ -1396,6 +1446,21 @@
       <div class="switch"><button type="button" id="onbOut">Log out</button> · <button type="button" id="onbDel">Delete this account instead</button></div>
     </div></div>`;
     document.getElementById("onbDel").onclick = deleteAccount;
+    const onbPk = document.getElementById("onbPk");
+    if (onbPk) onbPk.onclick = async () => {
+      const er = document.getElementById("onbPkErr"); er.textContent = ""; onbPk.disabled = true;
+      try {
+        const o = await api("/api/account/passkeys/options", { method: "POST", body: {} });
+        const credential = await window.Passkey.create(o.options);
+        const r = await api("/api/account/passkeys", { method: "POST", body: { credential, name: "My first passkey" } });
+        ME = r.user;
+        root.querySelector(".box").innerHTML = `<div class="pill"><span class="d"></span>Account secured</div>
+          <h1>Your account is protected</h1>
+          <p>From now on you log in with your fingerprint, face or device PIN. Add a second passkey on another device in Settings, so losing one phone never locks you out.</p>
+          <button class="btn" id="onbDone" type="button">Continue</button>`;
+        document.getElementById("onbDone").onclick = () => boot();
+      } catch (ex) { er.textContent = ex.message; onbPk.disabled = false; }
+    };
     document.getElementById("onbOut").onclick = async () => { await api("/api/logout", { method: "POST" }).catch(() => {}); boot(); };
     const qr = document.getElementById("onbQr");
     try {
@@ -1495,7 +1560,7 @@
       if (!ADMIN && VIEW === "admin") VIEW = "overview";
       BASHCLOUD = a.bashcloud || null;
       if (!a.authed) loginView(a.signups, a.link ? "login" : "login", a.link);
-      else if (a.twoStepRequired && !a.user.twoStep) setupTwoStepView();
+      else if (a.twoStepRequired && !a.user.twoStep && !(a.user.passkeys || []).length) setupTwoStepView();
       else if (a.pendingApp) W.protectView(a.pendingApp, (assetId) => { if (assetId) FOCUS = assetId; VIEW = "dashboard"; start(); });
       else start();
     }

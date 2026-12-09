@@ -949,3 +949,10 @@ pre.cmd { background: #04070d; border: 1px solid var(--line); border-radius: 8px
 .liveissue p { margin: 8px 0 0; }
 .liveissue .where a { word-break: break-all; }
 .liveissue .fix { color: var(--text, inherit); }
+
+/* Passkeys */
+.pkbtn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; }
+.login .pkbtn { width: 100%; }
+.orline { display: flex; align-items: center; gap: 10px; margin: 14px 0; color: var(--muted, #8a97b3); font-size: 13px; }
+.orline::before, .orline::after { content: ""; flex: 1; height: 1px; background: currentColor; opacity: .35; }
+.pkquick { border: 1px solid rgba(120, 160, 255, .35); border-radius: 12px; padding: 14px; margin: 12px 0; display: grid; gap: 10px; }

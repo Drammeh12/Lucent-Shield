@@ -1312,7 +1312,7 @@
         ${signup ? `<div class="hint">At least 10 characters.</div><label class="agree"><input type="checkbox" name="agree" required><span>I agree to the <a href="/terms" target="_blank">Terms</a> and will only scan what I own or am authorised to test.</span></label>` : ""}
         <button class="btn" type="submit">${signup ? "Create account" : "Log in"}</button><div class="err" id="loginErr" role="alert"></div>
       </form>
-      ${!signup && window.Passkey && window.Passkey.supported() ? `<div class="orline"><span>or</span></div><button class="btn ghost-btn pkbtn" type="button" id="pkLogin"><span aria-hidden="true">\u{1F511}</span> Log in with fingerprint or face</button><div class="err" id="pkLoginErr" role="alert"></div>` : ""}
+      ${!signup && window.Passkey && window.Passkey.supported() ? `<div class="orline"><span>or</span></div><button class="btn ghost-btn pkbtn" type="button" id="pkLogin">${window.Passkey.iconMarkup}Log in with fingerprint or face</button><div class="err" id="pkLoginErr" role="alert"></div>` : ""}
       ${signup ? `<div class="switch">Already have an account? <button type="button" id="authSwitch">Log in</button></div>`
         : signupsOpen ? `<div class="switch">New to Lucent Shield? <button type="button" id="authSwitch">Create an account</button></div>` : ""}
       <div class="watchrow">${watchBtn("watchLogin", "Watch how Lucent Shield works")}</div>
@@ -1364,7 +1364,7 @@
     root.innerHTML = authFrame(`
       <div class="pill"><span class="d"></span>Two-step login</div>
       <h1>${pk && !methods.code ? "Confirm it is you" : "Enter your code"}</h1>
-      ${pk ? `<p>Use your passkey: your fingerprint, face or device PIN.</p><button class="btn pkbtn" type="button" id="pkStep"><span aria-hidden="true">\u{1F511}</span> Use fingerprint or face</button><div class="err" id="pkStepErr" role="alert"></div>${methods.code ? `<div class="orline"><span>or a code</span></div>` : ""}` : ""}
+      ${pk ? `<p>Use your passkey: your fingerprint, face or device PIN.</p><button class="btn pkbtn" type="button" id="pkStep">${window.Passkey.iconMarkup}Use fingerprint or face</button><div class="err" id="pkStepErr" role="alert"></div>${methods.code ? `<div class="orline"><span>or a code</span></div>` : ""}` : ""}
       ${methods.code ? `<p>Open your authenticator app and enter the 6-digit code for Lucent Shield.</p>
       <form id="codeForm" novalidate>
         <label class="lf">Code<input name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="9" required></label>
@@ -1431,7 +1431,7 @@
       <div class="pill"><span class="d"></span>Step 2 of 2 · Secure your account</div>
       <h1>Turn on your authenticator</h1>
       <p>Every Lucent Shield account is protected by a code from your phone, as well as your password. Nobody who steals your password can get in without it. It takes two minutes.</p>
-      ${window.Passkey && window.Passkey.supported() ? `<div class="pkquick"><b>Quicker: use a passkey.</b> Your phone or laptop checks your fingerprint, face or PIN instead of a code. <button class="btn pkbtn" type="button" id="onbPk"><span aria-hidden="true">\u{1F511}</span> Use fingerprint or face</button><div class="err" id="onbPkErr" role="alert"></div></div>
+      ${window.Passkey && window.Passkey.supported() ? `<div class="pkquick"><b>Quicker: use a passkey.</b> Your phone or laptop checks your fingerprint, face or PIN instead of a code. <button class="btn pkbtn" type="button" id="onbPk">${window.Passkey.iconMarkup}Use fingerprint or face</button><div class="err" id="onbPkErr" role="alert"></div></div>
       <p class="hint">Or set up an authenticator app:</p>` : ""}
       <ol class="onb">
         <li><b>Install Google Authenticator on your phone</b><span>It's free.</span>

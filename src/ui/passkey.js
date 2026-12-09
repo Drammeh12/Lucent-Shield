@@ -42,5 +42,16 @@
     } catch (e) { throw new Error(plain(e)); }
   }
   const supported = () => !!(window.PublicKeyCredential && navigator.credentials && window.isSecureContext);
-  window.Passkey = { supported, create, get };
+  // A clean fingerprint line icon (paths from Lucide, ISC licence), drawn in the text colour.
+  const PATHS = ["M12 10a2 2 0 0 0-2 2c0 1.02-.1 2.51-.26 4", "M14 13.12c0 2.38 0 6.38-1 8.88", "M17.29 21.02c.12-.6.43-2.3.5-3.02", "M2 12a10 10 0 0 1 18-6", "M2 16h.01", "M21.8 16c.2-2 .131-5.354 0-6", "M5 19.5C5.5 18 6 15 6 12a6 6 0 0 1 .34-2", "M8.65 22c.21-.66.45-1.32.57-2", "M9 6.8a6 6 0 0 1 9 5.2v2"];
+  const ATTRS = { viewBox: "0 0 24 24", width: "20", height: "20", fill: "none", stroke: "currentColor", "stroke-width": "2", "stroke-linecap": "round", "stroke-linejoin": "round", "aria-hidden": "true", focusable: "false", class: "pk-icon" };
+  function icon() {
+    const ns = "http://www.w3.org/2000/svg";
+    const svg = document.createElementNS(ns, "svg");
+    for (const [k, v] of Object.entries(ATTRS)) svg.setAttribute(k, v);
+    for (const d of PATHS) { const p = document.createElementNS(ns, "path"); p.setAttribute("d", d); svg.appendChild(p); }
+    return svg;
+  }
+  const iconMarkup = `<svg ${Object.entries(ATTRS).map(([k, v]) => `${k}="${v}"`).join(" ")}>${PATHS.map((d) => `<path d="${d}"/>`).join("")}</svg>`;
+  window.Passkey = { supported, create, get, icon, iconMarkup };
 })();

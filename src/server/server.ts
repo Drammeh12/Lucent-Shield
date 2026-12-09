@@ -175,7 +175,10 @@ const server = createServer(async (req, res) => {
 
 // Deep scans (clone + dependency lookup) can take a while; don't cut them off.
 server.requestTimeout = 15 * 60_000;
-server.headersTimeout = 65_000;
+// Keep idle connections open longer than clients and proxies do, so a reused connection
+// is never closed by us at the same moment it is sent a new request ("fetch failed").
+server.keepAliveTimeout = 65_000;
+server.headersTimeout = 66_000;
 
 upgradeTasks();
 // Self-Healer proposes repairs for incidents it can act on.

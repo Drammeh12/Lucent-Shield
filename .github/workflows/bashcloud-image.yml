@@ -1,0 +1,54 @@
+# Bash Cloud: build the image on GitHub, then tell Bash Cloud to run it.
+#
+# Copy this file into your app's repository at:
+#   .github/workflows/bashcloud-image.yml
+#
+# It needs:
+#   1. A Dockerfile at the repository root (how your app is built into an image).
+#   2. Two repository secrets (Settings > Secrets and variables > Actions):
+#        BASHCLOUD_IMAGE_HOOK   the hook URL from your service's settings
+#        BASHCLOUD_IMAGE_TOKEN  the token shown next to that URL
+#   3. The service in Bash Cloud set to "Run a prebuilt image".
+#
+# Make the published package public (one time) so Bash Cloud can pull it without a token,
+# or set a pull token in the service settings for a private image.
+
+name: Build and deploy to Bash Cloud
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  build-and-deploy:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Work out the image name and tag
+        id: img
+        run: |
+          echo "image=ghcr.io/$(echo '${{ github.repository }}' | tr '[:upper:]' '[:lower:]')" >> "$GITHUB_OUTPUT"
+          echo "tag=sha-$(echo '${{ github.sha }}' | cut -c1-12)" >> "$GITHUB_OUTPUT"
+
+      - name: Sign in to GitHub Container Registry
+        run: echo '${{ secrets.GITHUB_TOKEN }}' | docker login ghcr.io -u '${{ github.actor }}' --password-stdin
+
+      - name: Build the image
+        run: docker build -t "${{ steps.img.outputs.image }}:${{ steps.img.outputs.tag }}" -t "${{ steps.img.outputs.image }}:latest" .
+
+      - name: Push the image
+        run: |
+          docker push "${{ steps.img.outputs.image }}:${{ steps.img.outputs.tag }}"
+          docker push "${{ steps.img.outputs.image }}:latest"
+
+      - name: Tell Bash Cloud to deploy it
+        run: |
+          curl -fsS -X POST "${{ secrets.BASHCLOUD_IMAGE_HOOK }}" \
+            -H "authorization: Bearer ${{ secrets.BASHCLOUD_IMAGE_TOKEN }}" \
+            -H "content-type: application/json" \
+            --data "{\"tag\":\"${{ steps.img.outputs.tag }}\"}"

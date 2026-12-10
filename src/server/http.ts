@@ -26,6 +26,9 @@ export async function readBody(req: IncomingMessage, limit = 256 * 1024): Promis
   try { return JSON.parse(text); } catch { return {}; }
 }
 export async function readText(req: IncomingMessage, limit = 256 * 1024): Promise<string> {
+  // Cached, so the self-shield can read the body first and the route can read it again.
+  const cached = (req as unknown as { __body?: string }).__body;
+  if (cached !== undefined) return cached;
   const chunks: Buffer[] = [];
   let size = 0;
   for await (const c of req) {
@@ -33,7 +36,9 @@ export async function readText(req: IncomingMessage, limit = 256 * 1024): Promis
     if (size > limit) throw new Error("too large");
     chunks.push(c);
   }
-  return Buffer.concat(chunks).toString("utf8");
+  const text = Buffer.concat(chunks).toString("utf8");
+  (req as unknown as { __body?: string }).__body = text;
+  return text;
 }
 
 export function cookies(req: IncomingMessage): Record<string, string> {

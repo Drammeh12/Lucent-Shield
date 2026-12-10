@@ -15,6 +15,7 @@ import { record, list as ledgerList } from "./ledger.ts";
 import { ADMIN_EMAIL, isAdminUser } from "./access.ts";
 import { startMonitor } from "./monitor.ts";
 import { lockoutRoute, LOCKOUT_PATH } from "./lockout.ts";
+import { selfShield } from "./selfshield.ts";
 import { startExternalTrial } from "./plans.ts";
 import { syncScan } from "./findings.ts";
 import { findingRoutes } from "./routes/findings.ts";
@@ -81,6 +82,8 @@ function serveStatic(res: ServerResponse, path: string) {
 async function api(req: IncomingMessage, res: ServerResponse, url: URL): Promise<void> {
   const path = url.pathname;
   const method = req.method ?? "GET";
+  // Lucent Shield guards its own front door: attacks on login/sign-up are blocked and logged.
+  if (await selfShield(req, res, path, method)) return;
   if (await publicRoutes(req, res, path, method)) return;
   if (await integrationPublicRoutes(req, res, path, method)) return;
   if (await agentPublicRoutes(req, res, path, method)) return;

@@ -19,7 +19,6 @@ export const GUARD_STRIKES = 3;
 const WINDOW_MS = 24 * 60 * 60_000;
 const WATCH_MS = 7 * 24 * 60 * 60_000;
 const WATCH_ID = /^[a-f0-9]{32}$/;
-const SIG_MS = 24 * 60 * 60_000;
 const ID = /^(dev|ses|sig):[a-f0-9]{32}$/;
 const hash = (k: string) => createHash("sha256").update(k).digest("hex");
 const perApp = limiter(3000, 60_000);
@@ -74,7 +73,7 @@ export async function guardPublicRoutes(req: IncomingMessage, res: ServerRespons
       const ph = ids.map(() => "?").join(",");
       const linked = (db.prepare(`SELECT DISTINCT id FROM guard_strikes WHERE asset_id = ? AND at IN (SELECT at FROM guard_strikes WHERE asset_id = ? AND id IN (${ph}) AND at > ?)`).all(asset.id, asset.id, ...ids, now - WINDOW_MS) as { id: string }[]).map((r) => r.id);
       for (const id of new Set([...ids, ...linked])) {
-        db.prepare("INSERT INTO guard_bans (asset_id, id, until, at) VALUES (?, ?, ?, ?) ON CONFLICT(asset_id, id) DO UPDATE SET until = excluded.until, at = excluded.at").run(asset.id, id, id.startsWith("sig:") ? now + SIG_MS : null, now);
+        db.prepare("INSERT INTO guard_bans (asset_id, id, until, at) VALUES (?, ?, ?, ?) ON CONFLICT(asset_id, id) DO UPDATE SET until = excluded.until, at = excluded.at").run(asset.id, id, null, now); // permanent for every identity, until the owner reinstates them
         db.prepare("DELETE FROM guard_strikes WHERE asset_id = ? AND id = ?").run(asset.id, id);
       }
       if (watch) db.prepare("INSERT INTO guard_watch (watch, until) VALUES (?, ?) ON CONFLICT(watch) DO UPDATE SET until = excluded.until").run(watch, now + WATCH_MS);
@@ -111,8 +110,16 @@ export async function guardRoutes(ctx: Ctx): Promise<boolean> {
     const b = await readBody(req) as any;
     const id = String(b?.id ?? "");
     if (!ID.test(id)) { json(res, 400, { error: "Which block?" }); return true; }
-    const r = db.prepare("DELETE FROM guard_bans WHERE asset_id = ? AND id = ?").run(asset.id, id);
-    db.prepare("DELETE FROM guard_strikes WHERE asset_id = ? AND id = ?").run(asset.id, id);
+    // Reinstating a person lifts everything banned in the same incident (their browser, sessions
+    // and connection signature were banned together), so they are fully let back in.
+    const ban = db.prepare("SELECT at FROM guard_bans WHERE asset_id = ? AND id = ?").get(asset.id, id) as { at: number } | undefined;
+    const linked = ban ? (db.prepare("SELECT id FROM guard_bans WHERE asset_id = ? AND at = ?").all(asset.id, ban.at) as { id: string }[]).map((x) => x.id) : [id];
+    let lifted = 0;
+    for (const x of linked) {
+      lifted += Number(db.prepare("DELETE FROM guard_bans WHERE asset_id = ? AND id = ?").run(asset.id, x).changes);
+      db.prepare("DELETE FROM guard_strikes WHERE asset_id = ? AND id = ?").run(asset.id, x);
+    }
+    const r = { changes: lifted };
     audit(ctx, "guard.unblocked", asset.target, { asset: asset.id, what: what(id) });
     json(res, 200, { ok: true, lifted: Number(r.changes) > 0 });
     return true;

@@ -34,7 +34,6 @@
 const VERSION = "2.1.0";
 const STRIKES = 3;
 const WINDOW_MS = 24 * 60 * 60_000;
-const SIG_MS = 24 * 60 * 60_000;
 const BODY_MAX = 1024 * 1024;
 const COOKIE = "__ls_v";
 const SKIP_TYPES = /^\s*(multipart\/|image\/|audio\/|video\/|font\/|application\/(pdf|zip|gzip|x-tar|x-7z|vnd\.|wasm))/i;
@@ -337,7 +336,7 @@ export class LucentGuard {
   lockLocal(ids) {
     const now = Date.now();
     this.lockedAt = this.lockedAt || new Map();
-    for (const id of ids) { this.bans.set(id, id.startsWith("sig:") ? now + SIG_MS : Infinity); this.lockedAt.set(id, now); this.strikes.delete(id); }
+    for (const id of ids) { this.bans.set(id, Infinity); this.lockedAt.set(id, now); this.strikes.delete(id); }
   }
 
   /** The core: returns null to let the request through, or { status, verdict } to refuse it. */

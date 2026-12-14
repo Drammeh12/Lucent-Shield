@@ -23,6 +23,8 @@ on:
 jobs:
   build-and-deploy:
     runs-on: ubuntu-latest
+    env:
+      HOOK: ${{ secrets.BASHCLOUD_IMAGE_HOOK }}
     permissions:
       contents: read
       packages: write
@@ -46,7 +48,10 @@ jobs:
           docker push "${{ steps.img.outputs.image }}:${{ steps.img.outputs.tag }}"
           docker push "${{ steps.img.outputs.image }}:latest"
 
+      # Optional: deploys automatically when the two secrets are set; otherwise skipped
+      # quietly (press Deploy in the Bash Cloud dashboard instead).
       - name: Tell Bash Cloud to deploy it
+        if: ${{ env.HOOK != '' }}
         run: |
           curl -fsS -X POST "${{ secrets.BASHCLOUD_IMAGE_HOOK }}" \
             -H "authorization: Bearer ${{ secrets.BASHCLOUD_IMAGE_TOKEN }}" \

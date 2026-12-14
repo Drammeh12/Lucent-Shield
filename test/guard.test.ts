@@ -183,7 +183,7 @@ test("a signed-in session copied to another device is ended everywhere; the pers
   const key = (await call(`/api/v1/assets/${app.id}/app-key`, "POST", {}, me)).data.key;
   const stolen: string[] = [];
   const g = new LucentGuard({ url: base, key, onSessionStolen: (req: Request) => { stolen.push(new URL(req.url).pathname); } });
-  const token = "Bearer " + "t".repeat(40);
+  const token = "Bearer eyJhbGciOiJIUzI1NiJ9.u7Kx2Qp9Lm4Wv8Rt3Nb6Yc1Zd5Fg";
   const laptop = { "user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/131.0 Safari/537.36", "x-real-ip": "41.1.1.1", authorization: token, accept: "application/json" };
   const ask = (headers: Record<string, string>, mark: string, path = "/api/feed") => g.handle(new Request("https://campus.example.ng" + path, { headers: { ...headers, cookie: `__ls_v=${mark}` } }), () => new Response("ok"));
   const A = "a".repeat(32), B = "b".repeat(32), C = "c".repeat(32);
@@ -198,7 +198,7 @@ test("a signed-in session copied to another device is ended everywhere; the pers
   const back = await ask(laptop, B);
   assert.equal(back.status, 401, "the copied session is dead for the real person too");
   assert.match((await back.json()).error, /signed out/, "who is told to sign in again, not that they attacked");
-  const fresh = { ...laptop, authorization: "Bearer " + "n".repeat(40) };
+  const fresh = { ...laptop, authorization: "Bearer eyJhbGciOiJIUzI1NiJ9.n3Pw8Lx2Qa7Bv5Ty1Hm9Kd6Rf4Zc" };
   assert.equal((await ask(fresh, B)).status, 200, "after signing in again (a new token) all is well");
 
   // Another copy of the app learns it from Lucent Shield, with the same kind message.

@@ -239,6 +239,8 @@ function cookiesOf(header) {
   return out;
 }
 
+const SESSION_NAME = /sess|sid|token|auth|jwt|login|remember|connect\.sid|^_?_?(host-|secure-)?(next-auth|authjs|supabase|sb-)/i;
+const tokenLike = (v) => v.length >= 20 && /[a-z]/i.test(v) && /\d/.test(v) && new Set(v).size >= 12;
 /** The kind of device a request comes from: its system and browser, e.g. "android|chrome". */
 export function deviceKind(userAgent) {
   const ua = String(userAgent || "").toLowerCase();
@@ -314,7 +316,12 @@ export class LucentGuard {
     // The shared watchlist: the same phone on the same network, fingerprinted the same way for
     // every app using Lucent Shield, so someone locked out of one starts at the final warning on the others.
     const watch = hex(await crypto.subtle.digest("SHA-256", enc.encode(`lucent-watch|${v6}|${h("user-agent")}|${h("accept-language")}`))).slice(0, 32);
-    return { ids: ids.slice(0, 8), dev, watch, sessions: ids.filter((x) => x.startsWith("ses:")).slice(0, 6), kind: deviceKind(h("user-agent")) };
+    // Signed-in sessions only: session cookies with a random value, and bearer tokens. A cookie
+    // everyone shares (a consent or theme setting) is never one, so it can never sign people out.
+    const sessions = [];
+    for (const [k, v] of cookiesOf(cookie)) if (k !== COOKIE && SESSION_NAME.test(k) && tokenLike(v) && /^[A-Za-z0-9._~+/=%-]+$/.test(v)) sessions.push(`ses:${await this.fingerprint(`ses|${k}=${v}`)}`);
+    if (bearer && tokenLike(bearer[1])) sessions.push(`ses:${await this.fingerprint(`bearer|${bearer[1]}`)}`);
+    return { ids: ids.slice(0, 8), dev, watch, sessions: sessions.slice(0, 6), kind: deviceKind(h("user-agent")) };
   }
 
   async sync(force = false) {

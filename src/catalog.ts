@@ -17,6 +17,9 @@ const OWASP = {
 };
 
 const MAP: [RegExp, string, string, string][] = [
+  [/prompt-injection/, "CWE-1427", "Improper Neutralization of Input Used for LLM Prompting", OWASP.A03],
+  [/ai-output-as-code/, "CWE-94", "Improper Control of Generation of Code (AI output run or rendered)", OWASP.A03],
+  [/ai-key-in-browser/, "CWE-200", "Exposure of Sensitive Information to an Unauthorized Actor", OWASP.A01],
   [/nosql-injection/, "CWE-943", "Improper Neutralization in Data Query Logic", OWASP.A03],
   [/sql-injection/, "CWE-89", "SQL Injection", OWASP.A03],
   [/command-injection|subprocess-shell|os-system|spawn-shell|gha\.script-injection/, "CWE-78", "OS Command Injection", OWASP.A03],

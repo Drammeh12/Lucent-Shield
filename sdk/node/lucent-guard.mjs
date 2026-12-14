@@ -7,7 +7,9 @@
 //     and requests for secret files, in the address, the cookies and the body;
 //   - the first and second attack get a warning; the third within a day locks
 //     that browser, that signed-in session and that phone on its network out;
-//   - tells your code who to lock (onLock), so you can switch the account off too.
+//   - tells your code who to lock (onLock), so you can switch the account off too;
+//   - ends a signed-in session that suddenly shows up from a second device (a stolen
+//     session cookie or token), and tells your code (onSessionStolen) so you can revoke it.
 // Blocks never rely on a bare network address, which many people share.
 //
 // Lucent Shield counts the attacks and keeps the list of who is locked out, so
@@ -31,7 +33,7 @@
 // Anything with fetch-style Request/Response (Bun, Deno, Hono, Cloudflare):
 //   return guard.handle(request, () => yourHandler(request));
 
-const VERSION = "2.1.0";
+const VERSION = "2.2.0";
 const STRIKES = 3;
 const WINDOW_MS = 24 * 60 * 60_000;
 const BODY_MAX = 1024 * 1024;
@@ -237,7 +239,16 @@ function cookiesOf(header) {
   return out;
 }
 
+/** The kind of device a request comes from: its system and browser, e.g. "android|chrome". */
+export function deviceKind(userAgent) {
+  const ua = String(userAgent || "").toLowerCase();
+  const os = /android/.test(ua) ? "android" : /iphone|ipad|ipod/.test(ua) ? "ios" : /cros/.test(ua) ? "chromeos" : /windows/.test(ua) ? "windows" : /mac os|macintosh/.test(ua) ? "mac" : /linux/.test(ua) ? "linux" : "other";
+  const br = /edg\//.test(ua) ? "edge" : /opr\/|opera/.test(ua) ? "opera" : /samsungbrowser/.test(ua) ? "samsung" : /firefox|fxios/.test(ua) ? "firefox" : /chrome|crios|chromium/.test(ua) ? "chrome" : /safari/.test(ua) ? "safari" : "other";
+  return `${os}|${br}`;
+}
+
 export function message(v) {
+  if (v.kind === "stolen-session") return "For your safety, you have been signed out. Your session was used from another device at the same time, which can mean someone copied it. Please sign in again. If this keeps happening, change your password.";
   if (v.locked) return "Access blocked. This browser and your account have been locked out of this site, because it attacked the site again after two warnings. If you think this is a mistake, contact the site's owner.";
   if (v.kind === "secret-file") return "There is nothing at this address.";
   if (v.strike && v.of && v.strike < v.of) {
@@ -247,7 +258,7 @@ export function message(v) {
   return "Blocked by Lucent Shield: this looked like an attack. If it was a mistake, remove the special characters and try again.";
 }
 function page(v) {
-  const title = v.locked ? "Access blocked" : v.kind === "secret-file" ? "Page not found" : v.strike && v.of && v.strike === v.of - 1 ? "Final warning" : v.strike ? `Warning ${v.strike} of ${v.of - 1}` : "Request blocked";
+  const title = v.kind === "stolen-session" ? "Please sign in again" : v.locked ? "Access blocked" : v.kind === "secret-file" ? "Page not found" : v.strike && v.of && v.strike === v.of - 1 ? "Final warning" : v.strike ? `Warning ${v.strike} of ${v.of - 1}` : "Request blocked";
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title}</title><style>body{margin:0;min-height:100vh;display:grid;place-items:center;font-family:system-ui,sans-serif;background:#060a12;color:#e7edf8}main{max-width:520px;padding:32px;text-align:center}h1{font-size:26px;margin:14px 0 8px}p{color:#8fa0c2;line-height:1.55}small{color:#5b6690}</style></head><body><main><svg width="56" height="62" viewBox="0 0 160 180" aria-hidden="true"><path d="M80 6 L146 30 V84 C146 128 118 160 80 174 C42 160 14 128 14 84 V30 Z" fill="#0c2b22" stroke="#2fe6a6" stroke-width="6"/><path d="M62 90 V76 a18 18 0 0 1 36 0 V90" fill="none" stroke="#2fe6a6" stroke-width="9" stroke-linecap="round"/><rect x="52" y="88" width="56" height="48" rx="10" fill="#2fe6a6"/></svg><h1>${title}</h1><p>${message(v)}</p><p><small>Protected by Lucent Shield</small></p></main></body></html>`;
 }
 
@@ -256,13 +267,19 @@ export class LucentGuard {
    * url, key: your Lucent Shield address and this app's key (Assets, then "Connect your app").
    * onLock(req): called once when someone is locked out, with their request, so you can
    *   switch their account off (find the user from their session as you normally do).
+   * onSessionStolen(req): called when a signed-in session is used from a second device at the
+   *   same time (a copied cookie or token). The session is refused from then on; revoke it in
+   *   your app too (log the user out everywhere) so a stolen token stops working for good.
    * mode: "block" (default) or "watch" (records and reports, blocks nothing).
    * syncSeconds: how often the lock-out list is refreshed from Lucent Shield (default 20).
    * codeAllowed: paths whose request body may hold code on purpose (an AI tutor, a code
    *   editor), as path prefixes or regular expressions. Their body is not checked; the
    *   address, cookies and everything else still are. Example: ["/api/secvora"].
    */
-  constructor({ url, key, onLock, mode = "block", syncSeconds = 20, enabled = true, codeAllowed = [] } = {}) {
+  constructor({ url, key, onLock, onSessionStolen, mode = "block", syncSeconds = 20, enabled = true, codeAllowed = [] } = {}) {
+    this.onSessionStolen = typeof onSessionStolen === "function" ? onSessionStolen : null;
+    this.sessionsSeen = new Map(); // session fingerprint -> { dev, kind, at }
+    this.endedSessions = new Set(); // session fingerprints ended because they were stolen
     this.codeAllowed = (Array.isArray(codeAllowed) ? codeAllowed : [codeAllowed]).filter(Boolean);
     this.url = String(url || "").replace(/\/+$/, "");
     this.key = String(key || "");
@@ -297,7 +314,7 @@ export class LucentGuard {
     // The shared watchlist: the same phone on the same network, fingerprinted the same way for
     // every app using Lucent Shield, so someone locked out of one starts at the final warning on the others.
     const watch = hex(await crypto.subtle.digest("SHA-256", enc.encode(`lucent-watch|${v6}|${h("user-agent")}|${h("accept-language")}`))).slice(0, 32);
-    return { ids: ids.slice(0, 8), dev, watch };
+    return { ids: ids.slice(0, 8), dev, watch, sessions: ids.filter((x) => x.startsWith("ses:")).slice(0, 6), kind: deviceKind(h("user-agent")) };
   }
 
   async sync(force = false) {
@@ -308,7 +325,7 @@ export class LucentGuard {
       if (!r.ok) return;
       const d = await r.json();
       const next = new Map();
-      for (const b of d.bans || []) next.set(b.id, b.until === null ? Infinity : Date.parse(b.until));
+      for (const b of d.bans || []) { next.set(b.id, b.until === null ? Infinity : Date.parse(b.until)); if (b.reason === "stolen-session") this.endedSessions.add(b.id); }
       // keep local locks the server has not confirmed yet
       for (const [id, until] of this.bans) if (!next.has(id) && until > Date.now() && Date.now() - (this.lockedAt?.get(id) ?? 0) < 60_000) next.set(id, until);
       this.bans = next;
@@ -333,6 +350,34 @@ export class LucentGuard {
     if (n >= STRIKES || found.instant) { this.lockLocal(ids); return { strike: STRIKES, of: STRIKES, locked: true }; }
     return { strike: n, of: STRIKES, locked: false };
   }
+  /**
+   * A signed-in session is remembered with the browser mark and the kind of device it was first seen
+   * on. If it then arrives from a different browser mark AND a different kind of device (say a
+   * Windows Chrome session suddenly used from an Android phone), someone copied it. A new browser
+   * mark on the same kind of device is the person clearing their cookies, and is simply learnt.
+   */
+  stolenSessions(who) {
+    if (!who.dev || !who.sessions?.length) return [];
+    const now = Date.now(), out = [];
+    for (const s of who.sessions) {
+      const seen = this.sessionsSeen.get(s);
+      if (!seen || now - seen.at > 30 * 24 * 60 * 60_000) { this.sessionsSeen.set(s, { dev: who.dev, kind: who.kind, at: now }); continue; }
+      if (seen.dev === who.dev) { seen.at = now; continue; }
+      if (seen.kind === who.kind) { seen.dev = who.dev; seen.at = now; continue; }
+      out.push(s);
+    }
+    if (this.sessionsSeen.size > 100_000) this.sessionsSeen.clear();
+    return out;
+  }
+  endSessions(sessions, { path, method, ip, kind }) {
+    const now = Date.now();
+    this.lockedAt = this.lockedAt || new Map();
+    for (const s of sessions) { this.bans.set(s, Infinity); this.lockedAt.set(s, now); this.endedSessions.add(s); this.sessionsSeen.delete(s); }
+    if (!this.online) return;
+    fetch(`${this.url}/api/v1/guard/strike`, { method: "POST", headers: { authorization: `Bearer ${this.key}`, "content-type": "application/json" },
+      body: JSON.stringify({ ids: sessions, kind: "stolen-session", rule: `A signed-in session was used from a second device (${kind})`, path: String(path).slice(0, 200), method, ip: String(ip || "").slice(0, 64), sdk: `node-guard/${VERSION}` }), signal: AbortSignal.timeout(2500) })
+      .catch(() => { /* still ended here */ });
+  }
   lockLocal(ids) {
     const now = Date.now();
     this.lockedAt = this.lockedAt || new Map();
@@ -343,7 +388,18 @@ export class LucentGuard {
   async decide({ method, path, query, ip, h, cookie, authorization, body, contentType, req, uploadText = "" }) {
     await this.sync();
     const who = await this.identities({ ip, cookie, authorization, h });
-    if (this.mode === "block" && this.banned(who.ids)) return { who, refuse: { status: 403, verdict: { kind: "attack", locked: true } } };
+    if (this.mode === "block" && this.banned(who.ids)) {
+      // Only an ended (stolen) session matched: ask the person to sign in again, they are not an attacker.
+      const hits = who.ids.filter((id) => (this.bans.get(id) ?? 0) > Date.now());
+      if (hits.length && hits.every((id) => this.endedSessions.has(id))) return { who, refuse: { status: 401, verdict: { kind: "stolen-session" } } };
+      return { who, refuse: { status: 403, verdict: { kind: "attack", locked: true } } };
+    }
+    const stolen = this.stolenSessions(who);
+    if (stolen.length) {
+      this.endSessions(stolen, { path, method, ip, kind: who.kind });
+      if (this.onSessionStolen) { try { await this.onSessionStolen(req); } catch (e) { console.error("lucent-guard: onSessionStolen:", e?.message || e); } }
+      if (this.mode === "block") return { who, refuse: { status: 401, verdict: { kind: "stolen-session" } } };
+    }
     let found = /^\s*multipart\//i.test(contentType) ? (uploadText ? uploadProblem(uploadText) : null) : null;
     const codeOk = this.codeAllowed.some((p) => (p instanceof RegExp ? p.test(path) : path === p || path.startsWith(`${String(p).replace(/\/+$/, "")}/`)));
     if (!found) found = inspect({ path, query, userAgent: h("user-agent"), referer: h("referer"), cookie, body: /^\s*multipart\//i.test(contentType) || codeOk ? "" : body, contentType });

@@ -246,6 +246,10 @@ const MIGRATIONS: string[] = [
   // 13: the shared watchlist: someone locked out of one app protected by the Guard is watched on
   // every other one for a week (a one-way fingerprint of the phone on its network).
   `CREATE TABLE guard_watch (watch TEXT PRIMARY KEY, until INTEGER NOT NULL);`,
+
+  // 14: why a Guard ban exists: an attacker locked out, or a signed-in session ended because it
+  // was used from a second device (stolen), which only needs the person to sign in again.
+  `ALTER TABLE guard_bans ADD COLUMN reason TEXT NOT NULL DEFAULT 'attack';`,
 ];
 
 function migrate(): void {

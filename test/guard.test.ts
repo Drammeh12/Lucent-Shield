@@ -176,3 +176,39 @@ test("guard: codeAllowed lets an AI tutor's chat hold SQL, but the address is st
   assert.ok((await ask("/api/posts", q)).refuse, "the same text is blocked elsewhere");
   assert.ok((await ask("/api/secvora/chat", "{}", "id=1%20UNION%20SELECT%20password%20FROM%20users")).refuse, "the address is still checked");
 });
+
+test("a signed-in session copied to another device is ended everywhere; the person only signs in again", async () => {
+  const me = (await call("/api/signup", "POST", { name: "Bisi", email: "bisi@campus.ng", password: "Bisi-Long-Password-1", terms: true })).cookie;
+  const app = (await call("/api/assets", "POST", { name: "campus", kind: "web", target: "https://campus.example.ng", authorized: true }, me)).data.asset;
+  const key = (await call(`/api/v1/assets/${app.id}/app-key`, "POST", {}, me)).data.key;
+  const stolen: string[] = [];
+  const g = new LucentGuard({ url: base, key, onSessionStolen: (req: Request) => { stolen.push(new URL(req.url).pathname); } });
+  const token = "Bearer " + "t".repeat(40);
+  const laptop = { "user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/131.0 Safari/537.36", "x-real-ip": "41.1.1.1", authorization: token, accept: "application/json" };
+  const ask = (headers: Record<string, string>, mark: string, path = "/api/feed") => g.handle(new Request("https://campus.example.ng" + path, { headers: { ...headers, cookie: `__ls_v=${mark}` } }), () => new Response("ok"));
+  const A = "a".repeat(32), B = "b".repeat(32), C = "c".repeat(32);
+
+  assert.equal((await ask(laptop, A)).status, 200, "the owner of the session");
+  assert.equal((await ask(laptop, B)).status, 200, "same laptop and browser after clearing cookies: learnt, not blocked");
+  const thief = { ...laptop, "user-agent": "Mozilla/5.0 (Linux; Android 14; TECNO) Chrome/131.0 Mobile Safari/537.36", "x-real-ip": "102.9.9.9" };
+  const caught = await ask(thief, C, "/api/messages");
+  assert.equal(caught.status, 401);
+  assert.match((await caught.json()).error, /sign in again/);
+  assert.deepEqual(stolen, ["/api/messages"], "the app is told, so it can revoke the token");
+  const back = await ask(laptop, B);
+  assert.equal(back.status, 401, "the copied session is dead for the real person too");
+  assert.match((await back.json()).error, /signed out/, "who is told to sign in again, not that they attacked");
+  const fresh = { ...laptop, authorization: "Bearer " + "n".repeat(40) };
+  assert.equal((await ask(fresh, B)).status, 200, "after signing in again (a new token) all is well");
+
+  // Another copy of the app learns it from Lucent Shield, with the same kind message.
+  await new Promise((r) => setTimeout(r, 200));
+  const other = new LucentGuard({ url: base, key });
+  const elsewhere = await other.handle(new Request("https://campus.example.ng/api/feed", { headers: { ...laptop, cookie: `__ls_v=${B}` } }), () => new Response("ok"));
+  assert.equal(elsewhere.status, 401);
+  const panel = (await call(`/api/v1/assets/${app.id}/guard`, "GET", undefined, me)).data;
+  assert.ok(panel.blocked.some((b: any) => /second device/.test(b.what)), "the owner sees why");
+  assert.ok(panel.recent.some((e: any) => e.kind === "stolen-session"));
+  const alerts = (await call("/api/alerts", "GET", undefined, me)).data;
+  assert.ok(JSON.stringify(alerts).includes("second device"), "and gets an alert");
+});

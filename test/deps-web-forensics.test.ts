@@ -91,7 +91,7 @@ test("web: a sloppy single-page app is reported exactly, without soft-404 false 
   assert.deepEqual(got, [
     "web.cookie.flags:medium", "web.cors.reflected:high", "web.exposed-file:critical", "web.exposed-file:high",
     "web.header.csp:medium", "web.header.frame:low", "web.header.referrer:info", "web.header.xcto:low",
-    "web.info.powered-by:info", "web.no-https:high",
+    "web.info.powered-by:info", "web.no-https:high", "web.script-sources:info",
   ]);
 });
 

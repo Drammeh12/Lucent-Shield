@@ -67,6 +67,8 @@ const ownerIsAdmin = (a: Asset) => !!a.ownerId && isAdminUser(store.user(a.owner
 async function scanOne(asset: Asset, queued = false): Promise<void> {
   const beforeShield = asset.shield;
   const beforeHighCrit = asset.counts.critical + asset.counts.high;
+  const exploitedIds = (fs: { exploited?: { cves: string[] } }[] | undefined) => new Set((fs ?? []).flatMap((f) => f.exploited?.cves ?? []));
+  const beforeExploited = exploitedIds(asset.findings);
 
   if (!store.beginScan(asset.id)) return; // a manual scan is already running
   let updated;
@@ -86,6 +88,15 @@ async function scanOne(asset: Asset, queued = false): Promise<void> {
 
   // Don't alert on the very first scan (nothing to compare to).
   if (beforeShield === "new") return;
+
+  // A flaw this asset already had has just been added to CISA's list of actively exploited flaws,
+  // or a new actively exploited one appeared: say so at once, whatever else changed.
+  const fresh = [...exploitedIds(updated.findings)].filter((c) => !beforeExploited.has(c));
+  if (fresh.length) {
+    const msg = `Lucent Shield: attackers are actively using ${fresh.slice(0, 3).join(", ")}${fresh.length > 3 ? ` and ${fresh.length - 3} more` : ""}, which affect${fresh.length === 1 ? "s" : ""} "${updated.name}". Fix this first.`;
+    store.addAlert({ orgId: updated.orgId, assetId: updated.id, assetName: updated.name, type: "new-issues", message: msg });
+    if (isAdminOwned(updated)) await dispatch(msg, { asset: updated.name, exploited: fresh });
+  }
 
   if (worse) {
     const msg = `🔓 Lucent Shield: "${updated.name}" is now ${updated.shield.toUpperCase()}: ${updated.counts.critical} critical, ${updated.counts.high} high, ${updated.counts.medium} medium.`;

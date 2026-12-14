@@ -29,6 +29,10 @@ export interface Finding {
   detail: string;
   /** Concrete steps to fix it. */
   remediation: string;
+  /** CVE ids this finding is about, when known. */
+  cves?: string[];
+  /** Set when a CVE here is on CISA's list of flaws attackers are actively using: fix these first. */
+  exploited?: { cves: string[]; ransomware: boolean };
 }
 
 export interface ScanResult {
@@ -45,6 +49,7 @@ export interface ScanResult {
 export function sortFindings(findings: Finding[]): Finding[] {
   return [...findings].sort(
     (a, b) =>
+      Number(!!b.exploited) - Number(!!a.exploited) ||
       SEVERITY_RANK[a.severity] - SEVERITY_RANK[b.severity] ||
       a.rule.localeCompare(b.rule) ||
       (a.location ?? "").localeCompare(b.location ?? "") ||

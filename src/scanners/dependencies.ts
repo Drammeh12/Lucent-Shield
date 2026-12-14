@@ -330,6 +330,7 @@ export async function scanDependencies(root: string, files?: ScanFile[], fetcher
       rule: "dependency.known-vuln", severity: worst, category: "dependency",
       title: `${dep.name}@${dep.version} has ${ids.length} known vulnerabilit${ids.length === 1 ? "y" : "ies"}`,
       location: dep.source, evidence: `${dep.ecosystem}: ${dep.name} ${dep.version}`,
+      cves: [...new Set(vulns.flatMap((v) => [v.id, ...(v.aliases ?? [])].filter((a: string) => /^CVE-/.test(String(a)))))],
       detail: `${named.join("; ")}${ids.length > 5 ? `; and ${ids.length - 5} more` : ""}.`,
       remediation: target
         ? `Upgrade ${dep.name} to ${target} or later, which fixes all the listed issues, then re-run your tests.`

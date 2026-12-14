@@ -246,6 +246,7 @@ a { color: var(--green); text-decoration: none; }
 .finding { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 13px; margin: 10px 0; }
 .finding .fh { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .sev { color: #fff; font-size: 10px; font-weight: 800; text-transform: uppercase; padding: 2px 8px; border-radius: 5px; }
+.exploited { color: #fff; background: #7f1d1d; border: 1px solid #f87171; font-size: 10px; font-weight: 800; padding: 1px 7px; border-radius: 5px; margin-left: 6px; white-space: nowrap; }
 .sev.critical { background: #b91c1c; } .sev.high { background: #c2410c; } .sev.medium { background: #b45309; } .sev.low { background: #2563eb; } .sev.info { background: #475569; }
 .finding .ft { font-weight: 700; } .finding .loc { font: 11px var(--mono); color: #7fd8ff; margin: 6px 0 0; word-break: break-all; }
 .finding pre { background: #05080f; border: 1px solid var(--line); border-radius: 6px; padding: 7px 9px; font: 11px var(--mono); color: #c7d2fe; overflow-x: auto; margin: 7px 0; }

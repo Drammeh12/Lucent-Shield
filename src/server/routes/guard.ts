@@ -43,8 +43,8 @@ export async function guardPublicRoutes(req: IncomingMessage, res: ServerRespons
   if (!perApp(app.asset.id)) { json(res, 429, { error: "Too many reports. The guard keeps blocking on its own." }); return true; }
   const now = Date.now();
   if (path === "/api/v1/guard/bans" && method === "GET") {
-    const rows = db.prepare("SELECT id, until FROM guard_bans WHERE asset_id = ? AND (until IS NULL OR until > ?)").all(app.asset.id, now) as { id: string; until: number | null }[];
-    json(res, 200, { bans: rows.map((r) => ({ id: r.id, until: r.until === null ? null : new Date(r.until).toISOString() })), at: new Date(now).toISOString() });
+    const rows = db.prepare("SELECT id, until, reason FROM guard_bans WHERE asset_id = ? AND (until IS NULL OR until > ?)").all(app.asset.id, now) as { id: string; until: number | null; reason: string }[];
+    json(res, 200, { bans: rows.map((r) => ({ id: r.id, until: r.until === null ? null : new Date(r.until).toISOString(), ...(r.reason === "stolen-session" ? { reason: "stolen-session" } : {}) })), at: new Date(now).toISOString() });
     return true;
   }
   if (path === "/api/v1/guard/strike" && method === "POST") {
@@ -53,6 +53,20 @@ export async function guardPublicRoutes(req: IncomingMessage, res: ServerRespons
     const ids = [...new Set((Array.isArray(b?.ids) ? b.ids : []).map(String).filter((x: string) => ID.test(x)))].slice(0, 8) as string[];
     if (!ids.length) { json(res, 400, { error: "No visitor fingerprints." }); return true; }
     const asset = app.asset;
+    // A signed-in session used from a second device: that session (and only it) is ended for good.
+    // The person is not an attacker and is not counted as one; they simply sign in again.
+    if (b?.kind === "stolen-session") {
+      const sessions = ids.filter((x) => x.startsWith("ses:"));
+      if (!sessions.length) { json(res, 400, { error: "No session fingerprint." }); return true; }
+      for (const id of sessions) db.prepare("INSERT INTO guard_bans (asset_id, id, until, at, reason) VALUES (?, ?, NULL, ?, 'stolen-session') ON CONFLICT(asset_id, id) DO UPDATE SET until = NULL, at = excluded.at, reason = 'stolen-session'").run(asset.id, id, now);
+      const rule = clip(b?.rule, 120) || "A signed-in session was used from a second device";
+      db.prepare("INSERT INTO guard_events (asset_id, at, kind, rule, path, method, ip, strike, locked) VALUES (?, ?, 'stolen-session', ?, ?, ?, ?, 0, 1)")
+        .run(asset.id, new Date(now).toISOString(), rule, clip(b?.path, 200), clip(b?.method, 10), clip(b?.ip, 64));
+      record({ action: "guard.session-ended", orgId: app.orgId, target: asset.target, detail: { asset: asset.id, sessions: sessions.length } });
+      if (asset.orgId) store.addAlert({ orgId: asset.orgId, assetId: asset.id, assetName: asset.name, type: "new-issues", message: `Lucent Shield: a signed-in session on "${asset.name}" was used from a second device, which usually means it was stolen. That session was ended; the real person only needs to sign in again.` });
+      json(res, 200, { locked: true, ended: sessions.length });
+      return true;
+    }
     let n = 0;
     const tx = db.prepare("INSERT INTO guard_strikes (asset_id, id, at) VALUES (?, ?, ?)");
     for (const id of ids) {
@@ -98,11 +112,11 @@ export async function guardRoutes(ctx: Ctx): Promise<boolean> {
   if (!asset || asset.orgId !== org.id || !sees(ctx, asset.id)) { json(res, 404, { error: "Not found." }); return true; }
   const now = Date.now();
   if (!m[2] && method === "GET") {
-    const bans = db.prepare("SELECT id, until, at FROM guard_bans WHERE asset_id = ? AND (until IS NULL OR until > ?) ORDER BY at DESC LIMIT 200").all(asset.id, now) as any[];
+    const bans = db.prepare("SELECT id, until, at, reason FROM guard_bans WHERE asset_id = ? AND (until IS NULL OR until > ?) ORDER BY at DESC LIMIT 200").all(asset.id, now) as any[];
     const events = db.prepare("SELECT at, kind, rule, path, method, ip, strike, locked FROM guard_events WHERE asset_id = ? ORDER BY at DESC LIMIT 50").all(asset.id) as any[];
     const day = new Date(now - 86_400_000).toISOString();
     const count = (db.prepare("SELECT COUNT(*) AS c FROM guard_events WHERE asset_id = ? AND at > ?").get(asset.id, day) as { c: number }).c;
-    json(res, 200, { blocked: bans.map((b) => ({ id: b.id, what: what(b.id), until: b.until === null ? null : new Date(b.until).toISOString(), since: new Date(b.at).toISOString() })), recent: events.map((e) => ({ ...e, locked: !!e.locked })), blocked24h: count });
+    json(res, 200, { blocked: bans.map((b) => ({ id: b.id, what: b.reason === "stolen-session" ? "Signed-in session, ended: used from a second device" : what(b.id), until: b.until === null ? null : new Date(b.until).toISOString(), since: new Date(b.at).toISOString() })), recent: events.map((e) => ({ ...e, locked: !!e.locked })), blocked24h: count });
     return true;
   }
   if (m[2] && method === "POST") {

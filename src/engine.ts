@@ -1,6 +1,7 @@
 // The engine: runs the right scanners for an asset and returns one result,
 // plus the shield state the dashboard shows.
 
+import { markExploited } from "./kev.ts";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { mkdtempSync, existsSync, statSync, rmSync } from "node:fs";
@@ -161,6 +162,6 @@ async function runScanInner(kind: AssetKind, target: string, opts: RunOptions): 
     startedAt,
     finishedAt: new Date().toISOString(),
     filesScanned,
-    findings,
+    findings: await markExploited(findings),
   };
 }

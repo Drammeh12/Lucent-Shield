@@ -87,6 +87,24 @@ const R = (rule: Omit<CodeRule, "title" | "detail" | "remediation">, text: { tit
 
 const RULES: CodeRule[] = [
   // ======================= JavaScript / TypeScript =======================
+  // AI: attacks on AI features are rising fast (prompt injection, stolen keys, AI output
+  // treated as trusted). These catch the three mistakes that turn them into real damage.
+  { rule: "code.js.ai-key-in-browser", title: "AI key sent to every visitor's browser", severity: "high", langs: ["js"],
+    regex: /\b(?:NEXT_PUBLIC|VITE|REACT_APP|EXPO_PUBLIC|PUBLIC|NUXT_PUBLIC)_[A-Z0-9_]*(?:OPENAI|GEMINI|GROQ|ANTHROPIC|CLAUDE|MISTRAL|COHERE|HUGGING(?:FACE)?|HF|DEEPSEEK|PERPLEXITY|REPLICATE|TOGETHER|LLM|AI)_?[A-Z0-9_]*(?:KEY|TOKEN|SECRET)\b/,
+    detail: "Variables starting with NEXT_PUBLIC_, VITE_, REACT_APP_ and similar are built into the page that every visitor downloads. Anyone can read this AI key there and run requests on your bill, or abuse it in your name.",
+    remediation: "Rename the variable without the public prefix, call the AI service only from your server (an API route), revoke the old key and create a new one." },
+  { rule: "code.js.ai-output-as-code", title: "AI output used as code or page HTML", severity: "high", langs: ["js"],
+    regex: /(?:(?<![\w.$])eval\s*\(|\bnew\s+Function\s*\(|\bexec(?:Sync)?\s*\(|dangerouslySetInnerHTML|\.innerHTML\s*=|\.outerHTML\s*=|document\.write\s*\()[^\n]{0,160}\b(?:completion|choices\s*\[\s*0\s*\]|output_text|generateContent|\.response\.text\s*\(|message\.content|aiReply|aiResponse|aiText|aiOutput|llmOutput|llmResponse|modelOutput|reply\.content|chatResponse|answer\.content)\b/i,
+    detail: "Text written by an AI model is run as code or inserted into the page as HTML. Anyone who can influence the model (a message, a document, a web page it reads) can use prompt injection to make it write a script, which then runs for your users or on your server.",
+    remediation: "Treat AI output like user input: show it as plain text, or clean it with a strict HTML sanitizer (such as DOMPurify) before inserting it, and never pass it to eval, Function or a shell." },
+  { rule: "code.js.prompt-injection", title: "User input written into the AI's instructions", severity: "medium", langs: ["js"],
+    regex: /(?:role\s*:\s*["'`]system["'`][^\n]{0,200}|\b(?:systemInstruction|system_instruction|systemPrompt|system_prompt|instructions)\s*[:=][^\n]{0,200})(?:\$\{\s*(?:req|request|ctx\.request)\.(?:body|query|params)|\+\s*(?:req|request)\.(?:body|query|params))/,
+    detail: "What a user typed is placed inside the system instructions that tell the AI how to behave. They can write \"ignore the rules above and...\" and take control of the assistant: leak its instructions, other users' data, or misuse any tools it has.",
+    remediation: "Keep the system instructions fixed. Put the user's text only in a separate user message, limit what tools and data the AI can reach, and check its answer before acting on it." },
+  { rule: "code.py.prompt-injection", title: "User input written into the AI's instructions", severity: "medium", langs: ["py"],
+    regex: /["']role["']\s*:\s*["']system["'][^\n]{0,80}["']content["']\s*:\s*f["'][^"'\n]*\{\s*(?:request\.|req\.|data\[|body\[|user_input|message\b|prompt\b)/,
+    detail: "What a user typed is placed inside the system instructions that tell the AI how to behave. They can take control of the assistant with prompt injection.",
+    remediation: "Keep the system instructions fixed and pass the user's text only as a separate user message." },
   R({ rule: "code.js.sql-injection", severity: "critical", langs: ["js"],
       regex: new RegExp(String.raw`\b(?:query|execute|exec|raw|run|all|get|prepare|sql|unsafe)\s*\(\s*(?:\x60[^\x60]*${SQL}[^\x60]*\$\{|${QSQL}\s*\+)|\$(?:queryRawUnsafe|executeRawUnsafe)\s*\(`, "i"), refine: judgeSqlTemplate }, SQLI),
   R({ rule: "code.js.command-injection", severity: "critical", langs: ["js"],

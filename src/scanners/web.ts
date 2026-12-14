@@ -17,6 +17,7 @@ import { connect as tlsConnect } from "node:tls";
 import { createHash, randomBytes } from "node:crypto";
 import { isIP } from "node:net";
 import type { Finding, Severity } from "../types.ts";
+import { inspectPage, inventoryFinding } from "./tamper.ts";
 
 const TIMEOUT_MS = 9000;
 const UA = "LucentShield (+authorised, read-only security scan of an owned site)";
@@ -287,6 +288,9 @@ export async function scanWeb(rawUrl: string): Promise<Finding[]> {
   const h = res.headers;
   const onHttps = final.protocol === "https:";
   const body = await readCapped(res);
+  // Tamper watch: injected attack scripts, and which outside sites the page loads scripts from.
+  const tamper = inspectPage(body, final);
+  findings.push(...tamper.findings, inventoryFinding(final, tamper.outside));
 
   // Hosted on Bash Cloud with Lucent Shield in front: attacks are blocked before they reach the site.
   if (/lucent shield/i.test(h.get("x-protected-by") ?? "")) {

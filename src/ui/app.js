@@ -882,7 +882,7 @@
   async function openReport(id) {
     const { asset } = await api(`/api/assets/${id}`);
     const f = asset.findings || [];
-    const body = f.length ? f.map((x) => `<div class="finding"><div class="fh"><span class="sev ${x.severity}">${x.severity}</span><span class="ft">${esc(x.title)}</span></div>${x.location ? `<div class="loc">${esc(x.location)}${x.line ? ":" + x.line : ""}</div>` : ""}${x.evidence ? `<pre>${esc(x.evidence)}</pre>` : ""}<div class="detail">${esc(x.detail)}</div><div class="fix"><b>How to fix:</b> ${esc(x.remediation)}</div></div>`).join("")
+    const body = f.length ? f.map((x) => `<div class="finding"><div class="fh"><span class="sev ${x.severity}">${x.severity}</span>${x.exploited ? `<span class="exploited" title="On CISA's list of flaws attackers are actively using">Attacked now</span>` : ""}<span class="ft">${esc(x.title.replace(/^Being attacked now: /, ""))}</span></div>${x.location ? `<div class="loc">${esc(x.location)}${x.line ? ":" + x.line : ""}</div>` : ""}${x.evidence ? `<pre>${esc(x.evidence)}</pre>` : ""}<div class="detail">${esc(x.detail)}</div><div class="fix"><b>How to fix:</b> ${esc(x.remediation)}</div></div>`).join("")
       : `<div class="clean-note">No issues in the last scan. The padlock is green. Keep scanning after changes.</div>`;
     const base = `/api/assets/${asset.id}/report`;
     const dl = asset.lastScanAt ? `<div class="repbar"><a class="btn" href="${base}?view=1" target="_blank" rel="noopener">${ic("reports", 16)} Full assessment report (PDF)</a>

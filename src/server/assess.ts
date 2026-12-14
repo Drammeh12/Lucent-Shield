@@ -9,10 +9,15 @@ import { scanAzure, AzureError, type AzureCredentials } from "../scanners/azure.
 import { scanGcp, GcpError, type GcpKey } from "../scanners/gcp.ts";
 import { azureFederated, gcpFederated } from "./routes/cloud.ts";
 import { store, type Asset } from "./store.ts";
+import { compareScripts } from "../scanners/tamper.ts";
 import type { ScanResult } from "../types.ts";
 
 export async function assess(asset: Asset, userId?: string): Promise<ScanResult> {
-  if (asset.kind !== "cloud") return runScan(asset.kind, asset.target, scanOptionsFor(userId ?? asset.ownerId));
+  if (asset.kind !== "cloud") {
+    const r = await runScan(asset.kind, asset.target, scanOptionsFor(userId ?? asset.ownerId));
+    // A website: compare the outside scripts it loads with the last check (tamper watch).
+    return asset.kind === "web" ? { ...r, findings: compareScripts(asset.findings, r.findings) } : r;
+  }
   const now = new Date().toISOString();
   const fail = (title: string, detail: string, remediation: string): ScanResult => ({ tool: "Lucent Shield", version: VERSION, target: asset.target, mode: "cloud", startedAt: now, finishedAt: now, filesScanned: 0, findings: [{ rule: "scan.failed", severity: "info", category: "cloud", title, detail, remediation }] });
   if (asset.cloud?.provider === "azure" || asset.cloud?.provider === "gcp") {

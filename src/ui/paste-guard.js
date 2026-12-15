@@ -2,7 +2,8 @@
  * Paste guard (Lucent Shield). Adds a hidden trap field to every form (filled in only by
  * bots), and refuses pasting or dropping attack code (SQL injection,
  * script injection and similar) into any field on this site, and says why. Ordinary
- * text, emails and passwords paste normally, so password managers keep working.
+ * text and emails paste normally, and password fields are never checked here (strong
+ * passwords are full of symbols), so password managers keep working.
  * This is the first line only: the server-side shield checks everything that is sent,
  * typed or pasted, and locks attackers out after two warnings. A field that is meant
  * to hold code can opt out with data-allow-code.
@@ -47,6 +48,9 @@
     if (!t || !t.closest) return null;
     var el = t.closest("input, textarea, [contenteditable=''], [contenteditable='true']");
     if (!el || el.closest("[data-allow-code]")) return null;
+    // Passwords are never refused: strong ones are full of quotes, dashes and symbols. The server
+    // still checks them. A shown password (eye button) is a text field, so look at its name too.
+    if (el.type === "password" || /password|passwd|pwd/i.test((el.autocomplete || "") + " " + (el.name || "") + " " + (el.id || ""))) return null;
     return el;
   }
   var MSG = "Pasting code here is not allowed. Lucent Shield protects this site, and attempts to attack it are blocked: after two warnings, the browser and the account are locked out.";

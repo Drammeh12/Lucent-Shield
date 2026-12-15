@@ -26,6 +26,7 @@
   const KIND_LABEL = { repo: "White box", web: "Black box", artifact: "Forensics", cloud: "Cloud account", host: "Server (agent)" };
 
   const ICON = {
+    info: `<circle cx="11" cy="11" r="8.5"/><path d="M11 10v5.5M11 6.8v.2"/>`,
     home: `<path d="M3 10.5 11 4l8 6.5V19a1 1 0 0 1-1 1h-4v-5H8v5H4a1 1 0 0 1-1-1z"/>`,
     assets: `<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="12" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="12" width="7" height="7" rx="1.5"/><rect x="12" y="12" width="7" height="7" rx="1.5"/>`,
     scans: `<circle cx="11" cy="11" r="3"/><path d="M11 2v3M11 17v3M2 11h3M17 11h3"/>`,
@@ -84,7 +85,7 @@
     root.innerHTML = `<div class="app">
       <aside class="side">
         <div class="logo"><img src="/logo.png" alt=""><div class="wm"><b>LUCENT</b><span>SHIELD</span></div></div>
-        <nav class="nav">${nav.map(([v, i, l]) => `<a data-view="${v}" class="${VIEW === v ? "on" : ""}" href="#" ${VIEW === v ? 'aria-current="page"' : ""}><span class="ic">${ic(i)}</span>${l}${BADGES[v] ? `<span class="navbadge" title="${v === "findings" ? "Open critical and high findings" : v === "admin" ? "Ownership requests waiting for you" : "Active incidents"}">${BADGES[v] > 99 ? "99+" : BADGES[v]}</span>` : ""}</a>`).join("")}</nav>
+        <nav class="nav">${nav.map(([v, i, l]) => `<a data-view="${v}" class="${VIEW === v ? "on" : ""}" href="#" ${VIEW === v ? 'aria-current="page"' : ""}><span class="ic">${ic(i)}</span>${l}${BADGES[v] ? `<span class="navbadge" title="${v === "findings" ? "Open critical and high findings" : v === "admin" ? "Ownership requests waiting for you" : "Active incidents"}">${BADGES[v] > 99 ? "99+" : BADGES[v]}</span>` : ""}</a>`).join("")}<a class="navout" href="/about" target="_blank" rel="noopener"><span class="ic">${ic("info")}</span>About Lucent Shield</a></nav>
         ${O.planCard(PLAN, daysLeft)}
         <div class="foot"><img src="/logo.png" alt="">Lucent Shield${APP_VERSION ? ` v${esc(APP_VERSION)}` : ""}</div>
       </aside>

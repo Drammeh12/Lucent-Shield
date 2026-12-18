@@ -66,12 +66,65 @@ const TLSOFF = {
   remediation: "Leave verification on. If a certificate fails, fix the certificate or trust the correct CA instead of disabling the check.",
 };
 
-/** Template-literal SQL: drop fixed fragments, soften dynamic identifiers with bound values. */
-function judgeSqlTemplate(line: string, _lines: string[], _i: number, sev: Severity): Severity | null {
+// Pieces of a template-literal query that cannot carry user input.
+const SQL_FIXED_TEXT = /^\s*(?:[\w.!()]+\s*\?\s*(["'`])[^"'`]*\1\s*:\s*(["'`])[^"'`]*\2|(["'`])[^"'`]*\3)\s*$/;
+// xs.map(() => "?").join(",") : a list of placeholders, one per bound value.
+const SQL_PLACEHOLDERS = /^\s*[\w.]+\.map\(\s*\(\s*\w*\s*\)\s*=>\s*(["'`])(?:\?|\$\d+)\1\s*\)\.join\(\s*(["'`])[^"'`]*\2\s*\)\s*$/;
+// A number: Math.min/max/floor/..., Number(), parseInt(), a numeric literal.
+const SQL_NUMBER = /^\s*(?:Math\.(?:min|max|floor|ceil|round|trunc|abs)\(|Number\(|parseInt\(|parseFloat\(|\d+(?:\.\d+)?\s*$)/;
+// A constant in capitals, like SELECT or COLUMNS: SQL text written by the developer.
+const SQL_CONSTANT = /^\s*[A-Z][A-Z0-9_]{2,}\s*$/;
+// One plain string literal, which may hold the other kind of quote: "a = 'x'" or `b` (no ${...}).
+const SQL_STRING = /^\s*(?:"[^"\\]*"|'[^'\\]*'|`[^`$\\]*`)\s*$/;
+// cond ? "one SQL text" : "another", where both may hold the other kind of quote.
+const SQL_TERNARY = /^\s*[\w.!()]+\s*\?\s*(?:"[^"\\]*"|'[^'\\]*'|`[^`$\\]*`)\s*:\s*(?:"[^"\\]*"|'[^'\\]*'|`[^`$\\]*`)\s*$/;
+const fixedSql = (p: string) => SQL_STRING.test(p) || SQL_TERNARY.test(p) || SQL_FIXED_TEXT.test(p);
+const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+/** True when every value ever pushed into array `name` in this file is plain SQL text (no variables). */
+function onlyFixedTextPushed(name: string, lines: string[]): boolean {
+  const n = escapeRe(name);
+  const init = new RegExp(String.raw`\b(?:const|let|var)\s+${n}\s*(?::[^=]+)?=\s*\[(.*)\]`);
+  const push = new RegExp(String.raw`\b${n}\.(?:push|unshift)\((.*?)\)\s*;`, "g");
+  // One or more plain string literals separated by commas (commas inside the strings are fine).
+  const LIT = String.raw`(?:"[^"\\]*"|'[^'\\]*'|\x60[^\x60$\\]*\x60)`;
+  const LIST = new RegExp(String.raw`^\s*${LIT}(?:\s*,\s*${LIT})*\s*,?\s*$`);
+  const plain = (expr: string) => LIST.test(expr);
+  let defined = false;
+  for (const line of lines) {
+    const m = init.exec(line);
+    if (m) { defined = true; if (m[1].trim() && !plain(m[1])) return false; }
+    for (const p of line.matchAll(push)) if (!plain(p[1])) return false;
+    if (new RegExp(String.raw`\b${n}\s*=(?!=)`).test(line) && !m) return false; // reassigned elsewhere
+  }
+  return defined;
+}
+
+/** True when `name` is declared once in this file as a number or as constant text. */
+function definedSafe(name: string, lines: string[]): boolean {
+  const def = new RegExp(String.raw`\b(?:const)\s+${escapeRe(name)}\s*(?::[^=]+)?=\s*(.+?);?\s*$`);
+  for (const line of lines) {
+    const m = def.exec(line);
+    if (m) return SQL_NUMBER.test(m[1]) || SQL_PLACEHOLDERS.test(m[1]) || fixedSql(m[1]);
+  }
+  return false;
+}
+
+/** One ${...} piece of a query: can it carry user input? */
+function sqlPartSafe(part: string, lines: string[]): boolean {
+  if (fixedSql(part) || SQL_PLACEHOLDERS.test(part) || SQL_NUMBER.test(part) || SQL_CONSTANT.test(part)) return true;
+  const joined = /^\s*(\w+)\.join\(\s*(["'`])[^"'`]*\2\s*\)\s*$/.exec(part); // where.join(" AND ")
+  if (joined) return onlyFixedTextPushed(joined[1], lines);
+  const ident = /^\s*(\w+)\s*$/.exec(part);
+  if (ident) return definedSafe(ident[1], lines);
+  return false;
+}
+
+/** Template-literal SQL: drop queries whose every inserted piece is fixed text, placeholders or a number. */
+function judgeSqlTemplate(line: string, lines: string[], _i: number, sev: Severity): Severity | null {
   const parts = [...line.matchAll(/\$\{([^{}]*)\}/g)].map((m) => m[1]);
   if (parts.length === 0) return sev; // string concatenation or a raw-unsafe call
-  const fixedText = /^\s*(?:[\w.!()]+\s*\?\s*(["'`])[^"'`]*\1\s*:\s*(["'`])[^"'`]*\2|(["'`])[^"'`]*\3)\s*$/;
-  if (parts.every((p) => fixedText.test(p))) return null; // only constant SQL text is inserted
+  if (parts.every((p) => sqlPartSafe(p, lines))) return null; // nothing a user controls reaches the SQL text
   if (/(?:=|IN\s*\(|VALUES\s*\(|,)\s*(?:\?|\$\d+)/i.test(line)) return "medium"; // values bound; identifiers are dynamic
   return sev;
 }
@@ -93,7 +146,7 @@ const RULES: CodeRule[] = [
     regex: /\b(?:NEXT_PUBLIC|VITE|REACT_APP|EXPO_PUBLIC|PUBLIC|NUXT_PUBLIC)_[A-Z0-9_]*(?:OPENAI|GEMINI|GROQ|ANTHROPIC|CLAUDE|MISTRAL|COHERE|HUGGING(?:FACE)?|HF|DEEPSEEK|PERPLEXITY|REPLICATE|TOGETHER|LLM|AI)_?[A-Z0-9_]*(?:KEY|TOKEN|SECRET)\b/,
     detail: "Variables starting with NEXT_PUBLIC_, VITE_, REACT_APP_ and similar are built into the page that every visitor downloads. Anyone can read this AI key there and run requests on your bill, or abuse it in your name.",
     remediation: "Rename the variable without the public prefix, call the AI service only from your server (an API route), revoke the old key and create a new one." },
-  { rule: "code.js.ai-output-as-code", title: "AI output used as code or page HTML", severity: "high", langs: ["js"],
+  { rule: "code.js.ai-output-as-code", title: "AI output used as code or page HTML", severity: "high", langs: ["js"], codeOnly: true,
     regex: /(?:(?<![\w.$])eval\s*\(|\bnew\s+Function\s*\(|\bexec(?:Sync)?\s*\(|dangerouslySetInnerHTML|\.innerHTML\s*=|\.outerHTML\s*=|document\.write\s*\()[^\n]{0,160}\b(?:completion|choices\s*\[\s*0\s*\]|output_text|generateContent|\.response\.text\s*\(|message\.content|aiReply|aiResponse|aiText|aiOutput|llmOutput|llmResponse|modelOutput|reply\.content|chatResponse|answer\.content)\b/i,
     detail: "Text written by an AI model is run as code or inserted into the page as HTML. Anyone who can influence the model (a message, a document, a web page it reads) can use prompt injection to make it write a script, which then runs for your users or on your server.",
     remediation: "Treat AI output like user input: show it as plain text, or clean it with a strict HTML sanitizer (such as DOMPurify) before inserting it, and never pass it to eval, Function or a shell." },

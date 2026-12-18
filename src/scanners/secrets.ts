@@ -128,6 +128,7 @@ function looksSecret(v: string): boolean {
   return classes >= 2 && entropy(v) >= 3;
 }
 
+const TEST_DETAIL = "Something shaped like a credential is in a test file. Tests usually use made-up values, so this is probably not a real key, but only a person can be sure.";
 const DETAIL = "A credential appears to be committed to the repository. Anyone who can read the code, or its git history, can use it.";
 
 export function scanSecrets(files: ScanFile[]): Finding[] {
@@ -158,10 +159,14 @@ export function scanSecrets(files: ScanFile[]): Finding[] {
         }
         if (PLACEHOLDER.test(match[0])) continue;
 
-        findings.push({
-          rule: rule.rule, severity: rule.severity, category: "secret", title: rule.title,
-          location: file.rel, line: i + 1, evidence: redactLine(line), detail: DETAIL, remediation: rule.remediation,
-        });
+        // Test files hold made-up keys far more often than real ones, and they are never deployed.
+        // Still worth a look, so a person can confirm it is not a real key, but not an alarm.
+        findings.push(inTest
+          ? { rule: rule.rule, severity: "low", category: "secret", title: `${rule.title} in a test file`,
+              location: file.rel, line: i + 1, evidence: redactLine(line), detail: TEST_DETAIL,
+              remediation: "If this is a made-up test value, mark it as reviewed. If it is a real key, rotate it now and load test keys from the environment instead." }
+          : { rule: rule.rule, severity: rule.severity, category: "secret", title: rule.title,
+              location: file.rel, line: i + 1, evidence: redactLine(line), detail: DETAIL, remediation: rule.remediation });
         return; // one finding per line is enough
       }
 

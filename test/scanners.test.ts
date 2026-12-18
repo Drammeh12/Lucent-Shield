@@ -150,3 +150,37 @@ test("engine: scanning never crashes on odd files", async () => {
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("secrets: a word typed twice is a made-up key; keys in test files are low-priority leads", () => {
+  // AKIA + 16: a word repeated is fabricated, a random-looking one is not.
+  assert.deepEqual(rules(scanSecrets([file("src/a.ts", `const k = "AKIAGOODGOODGOOD1234";`)])), []);
+  const real = scanSecrets([file("src/a.ts", `const k = "${j("AKIA", "Q3EGRT7XK2LMN5PZ")}";`)]);
+  assert.equal(real[0]?.severity, "critical");
+  const inTest = scanSecrets([file("test/cloud.test.ts", `const k = "AKIALUCENTPLATFORM12";`)]);
+  assert.equal(inTest.length, 1);
+  assert.equal(inTest[0].severity, "low");
+  assert.match(inTest[0].title, /in a test file/);
+});
+
+test("code: SQL built only from placeholders, fixed text and numbers is not injection; user values still are", () => {
+  const src = [
+    `const where = ["i.org_id = ?"];`,
+    `if (f.status === "active") where.push("i.status != 'resolved'");`,
+    `if (a) { where.push("i.status IN ('open','closed')"); args.push(a); }`,
+    `const limit = Math.min(Math.max(1, f.limit ?? 50), 200);`,
+    `const ph = ids.map(() => "?").join(",");`,
+    `db.prepare(\`SELECT * FROM t WHERE id IN (\${ids.map(() => "?").join(",")})\`).all(...ids);`,
+    `db.prepare(\`\${SELECT} WHERE \${where.join(" AND ")} LIMIT \${limit} OFFSET \${Math.max(0, f.offset ?? 0)}\`).all(...args);`,
+    `db.prepare(\`SELECT * FROM g WHERE id IN (\${ph})\`).all(...ids);`,
+    `db.prepare(\`UPDATE f SET a = ?\${reopen ? ", status = 'open'" : ""} WHERE id = ?\`).run(a, id);`,
+  ].join("\n");
+  assert.deepEqual(scanCode([file("src/db.ts", src)]).filter((f) => f.rule.includes("sql")), []);
+  // A list that ever receives a variable, or a value straight from the request, is still flagged.
+  const bad = [
+    `const where = ["a = ?"];`,
+    `where.push(\`name = '\${req.query.name}'\`);`,
+    `db.prepare(\`SELECT * FROM t WHERE \${where.join(" AND ")}\`).all();`,
+    `db.query(\`SELECT * FROM users WHERE name = '\${req.query.name}'\`);`,
+  ].join("\n");
+  assert.equal(scanCode([file("src/bad.ts", bad)]).filter((f) => f.rule.includes("sql")).length, 2);
+});

@@ -8,8 +8,12 @@ export function isTestPath(rel: string): boolean {
   return TEST_PATH.test(rel);
 }
 
-/** Obviously fabricated values used in docs and tests: ABCDEFG..., 1234567..., aaaaaaaa. */
-const FAKE = /ABCDEFG|abcdefg|0123456|1234567|(.)\1{7}/;
+/**
+ * Obviously fabricated values used in docs and tests: ABCDEFG..., 1234567..., aaaaaaaa,
+ * a word typed twice (GOODGOOD, ROOTROOT, UNKNOWNUNKNOWN) or a run of six equal characters.
+ * Real keys are random, so these patterns almost never appear in them by chance.
+ */
+const FAKE = /ABCDEFG|abcdefg|0123456|1234567|(.)\1{5}|([A-Za-z]{4,})\2/;
 export function looksFake(value: string): boolean {
   return FAKE.test(value);
 }
